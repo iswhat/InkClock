@@ -33,6 +33,7 @@ public:
   void init();
   void showSplashScreen();
   void updateDisplay();
+  void updateDisplayPartial();
   void updateLeftPanel();
   void updateRightPanel();
   void updateClockArea();
@@ -70,6 +71,18 @@ private:
   // 分屏布局参数
   uint16_t leftPanelWidth;
   uint16_t rightPanelWidth;
+  
+  // 局部刷新优化参数
+  int lastMessageCount;
+  int lastBatteryPercentage;
+  
+  // 内容类型最后更新时间
+  unsigned long lastClockUpdateTime;
+  unsigned long lastWeatherUpdateTime;
+  unsigned long lastSensorUpdateTime;
+  unsigned long lastStockUpdateTime;
+  unsigned long lastMessageUpdateTime;
+  unsigned long lastCalendarUpdateTime;
   
   // 私有方法
   void drawHeader(String title);
@@ -125,6 +138,11 @@ private:
   
   // 绘制消息
   void drawMessageItem(int x, int y, String message, String time);
+  
+  // 图片显示功能
+  bool drawImage(String imagePath, int x, int y, int width = 0, int height = 0);
+  bool drawImageFromBuffer(uint8_t* buffer, int bufferSize, int x, int y, int width = 0, int height = 0);
+  bool drawImageFromURL(String url, int x, int y, int width = 0, int height = 0);
 };
 
 #endif // EINK_DISPLAY_H
