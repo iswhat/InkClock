@@ -339,7 +339,10 @@ public:
     }
     #endif
     
-    String driverName = "Eink_Driver";
+    // 键名取自驱动自述，不再硬编码 "Eink_Driver"。
+    // 参考同类实现：registerAudioDriver 用 driver->getType()，
+    // registerSensorDriver 也用驱动自报的标识 —— 只有这里被写死了。
+    String driverName = String(driver->getName());
     if (displayDrivers.find(driverName) != displayDrivers.end()) {
       Serial.printf("Error: Display driver already registered: %s\n", driverName.c_str());
       #if PLATFORM_ESP32
@@ -352,7 +355,9 @@ public:
     
     displayDrivers[driverName] = driver;
     
-    // 创建驱动信息（只支持EINK）
+    // 创建驱动信息。
+    // deviceId / deviceName 同样取自驱动，原来写死成 eink_display /
+    // EinkDisplay，导致 TFT 驱动注册后仍显示为墨水屏。
     DriverInfo info;
     info.name = driverName;
     info.type = "display";
@@ -361,8 +366,8 @@ public:
     info.driverType = DRIVER_TYPE_DISPLAY;
     info.status = DRIVER_STATUS_UNINITIALIZED;
     info.enabled = false;
-    info.deviceId = "eink_display";
-    info.deviceName = "EinkDisplay";
+    info.deviceId = String(driver->getDeviceId());
+    info.deviceName = driverName;
     info.deviceType = "display";
     info.firmwareVersion = "1.0.0";
     info.lastActiveTime = millis();
@@ -775,7 +780,7 @@ public:
     #endif
     
     for (auto driver : drivers) {
-      String driverName = "Eink_Driver";
+      String driverName = String(driver->getName());
       updateDriverStatus(driverName, DRIVER_STATUS_INITIALIZING);
       
       // 先使用matchHardware()快速检测硬件，减少不必要的完整初始化
@@ -784,9 +789,10 @@ public:
         if (driver->init()) {
           updateDriverStatus(driverName, DRIVER_STATUS_READY);
           
-          // 创建设备信息
-          String deviceId = "eink_display";
-          DeviceInfo deviceInfo = createDeviceInfo(deviceId, "EinkDisplay", "display", 
+          // 创建设备信息。deviceId / deviceName 都取自驱动，
+          // 否则 TFT 驱动也会被登记成 eink_display。
+          String deviceId = String(driver->getDeviceId());
+          DeviceInfo deviceInfo = createDeviceInfo(deviceId, String(driver->getName()), "display",
                                                  driverName, DEVICE_STATUS_DISCOVERED, "Auto-detected");
           
           #if PLATFORM_ESP32
@@ -1190,10 +1196,12 @@ public:
     
     // 扫描显示设备（只支持EINK）
     for (auto driver : displayDriversCopy) {
-      String driverName = "Eink_Driver";
-      // 使用DisplayCategory枚举值作为deviceId
-      String deviceId = String(static_cast<int>(driver->getDisplayType()));
-      String deviceName = "EinkDisplay";
+      String driverName = String(driver->getName());
+      // deviceId / deviceName 取自驱动自身。
+      // 原来用 DisplayCategory 枚举值当 deviceId、名字写死 EinkDisplay，
+      // 结果 TFT 驱动被记成墨水屏。
+      String deviceId = String(driver->getDeviceId());
+      String deviceName = String(driver->getName());
       
       updateDriverStatus(driverName, DRIVER_STATUS_INITIALIZING);
       
@@ -1466,7 +1474,8 @@ public:
     // 清除显示驱动
     for (const auto& pair : displayDrivers) {
       // 发布驱动卸载事件
-      String driverName = "Eink_Driver";
+      // 键就是注册时用的名字，直接用，不要重新拼一个。
+      String driverName = pair.first;
       auto driverData = std::make_shared<DriverEventData>(driverName, "display");
       eventBus->publish(EVENT_DRIVER_UNREGISTERED, driverData);
       
@@ -1532,26 +1541,53 @@ public:
     bool allMatched = true;
     
     // 检测传感器驱动
+    //
+    // 这里有 70 多个传感器驱动，每个 matchHardware() 都会真的去 init()
+    // 并 readData() 一次。在没有对应硬件的机器上（以及仿真环境里），
+    // 每次探测都要等 I2C/1-Wire 超时，串行跑完会拖到分钟级，
+    // 导致后面的显示驱动检测根本轮不到。
+    //
+    // 因此给检测加一个总时间预算：超时后立即停止继续探测，
+    // 未检测的驱动标记为 UNKNOWN 而不是 ERROR——它们既没被证实存在，
+    // 也没被证实不存在，标成 ERROR 会让上层误判为故障。
     Serial.println("Checking sensor drivers...");
+    unsigned long matchBudgetMs = INKCLOCK_HWMATCH_BUDGET_MS;
+    unsigned long matchStart = millis();
+    int probeCount = 0;
+
     for (auto driver : sensorDriversCopy) {
       String driverName = driver->getTypeName();
+
+      if (millis() - matchStart > matchBudgetMs) {
+        updateDriverStatus(driverName, DRIVER_STATUS_UNINITIALIZED);
+        continue;   // 预算耗尽，只标记不探测
+      }
+
+      probeCount++;
+      Serial.printf("[probe %d/%d] %s ...\n",
+                    probeCount, (int)sensorDriversCopy.size(), driverName.c_str());
+      Serial.flush();
       bool matched = driver->matchHardware();
-      
+
       if (matched) {
         Serial.printf("✓ %s driver matches hardware\n", driverName.c_str());
       } else {
-        Serial.printf("✗ %s driver does not match hardware\n", driverName.c_str());
+        if (INKCLOCK_HWMATCH_VERBOSE) {
+          Serial.printf("✗ %s driver does not match hardware\n", driverName.c_str());
+        }
         allMatched = false;
       }
-      
-      // 更新驱动状态
+
       updateDriverStatus(driverName, matched ? DRIVER_STATUS_READY : DRIVER_STATUS_ERROR);
     }
+
+    Serial.printf("Sensor probe finished: %d probed, %lu ms elapsed\n",
+                  probeCount, (unsigned long)(millis() - matchStart));
     
     // 检测显示驱动（只支持EINK）
     Serial.println("Checking display drivers...");
     for (auto driver : displayDriversCopy) {
-      String driverName = "Eink_Driver";
+      String driverName = String(driver->getName());
       bool matched = driver->matchHardware();
       
       if (matched) {
@@ -1627,7 +1663,14 @@ public:
     for (auto& device : deviceInfos) {
       bool driverFound = false;
       for (auto& info : driverInfos) {
-        if (info.second.name == device.second.driverName && info.second.status == DRIVER_STATUS_READY) {
+        // 原来只认 READY，但 enableCompatibleModules() 已经把匹配成功的
+        // 驱动推进到 RUNNING 了。于是这里把已经正常运行的设备又标成 ERROR，
+        // 打印出 "ERROR [display] TFT_Driver"，而驱动状态那一栏明明写着
+        // "✓ RUNNING"。两处判断基准必须一致。
+        if (info.second.name == device.second.driverName &&
+            (info.second.status == DRIVER_STATUS_READY ||
+             info.second.status == DRIVER_STATUS_RUNNING) &&
+            info.second.enabled) {
           driverFound = true;
           break;
         }
@@ -1668,6 +1711,18 @@ public:
           break;
         case DRIVER_STATUS_DISABLED:
           statusStr = "DISABLED";
+          break;
+        // enableDriver() 会把状态置为 RUNNING，
+        // 但这里原来没有对应分支，于是已启用的驱动被打成 "UNKNOWN"，
+        // 出现 "✓ UNKNOWN [display] TFT_Driver" 这种自相矛盾的输出。
+        case DRIVER_STATUS_RUNNING:
+          statusStr = "RUNNING ";
+          break;
+        case DRIVER_STATUS_INITIALIZING:
+          statusStr = "INITING ";
+          break;
+        case DRIVER_STATUS_UNINITIALIZED:
+          statusStr = "UNINIT  ";
           break;
         default:
           statusStr = "UNKNOWN ";

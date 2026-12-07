@@ -303,6 +303,26 @@ typedef enum {
 // ============ 硬件型号标识 ============
 // 注意：这些宏必须始终有定义。若某个标识符未定义，预处理器会按 0 参与比较，
 // 出现 "0 == 0" 恒真，进而选错分支（曾导致非 S3 平台误包含 esp_camera.h）。
+// ============ 硬件匹配探测的时间与日志预算 ============
+//
+// 系统启动时会对全部传感器驱动逐个调用 matchHardware()，而基类实现是
+// 「真的 init() 一次 + readData() 一次」。没有对应硬件的机器上，每次都
+// 要白等 I2C/1-Wire 超时。70 多个驱动串行跑下来是分钟级，且排在后面的
+// 显示驱动会被彻底饿死——表现为"屏幕驱动注册成功却从不初始化"。
+//
+// 给探测一个总时间预算：超时就停止继续探测，剩余驱动保持未初始化状态。
+// 真机上传感器数量有限，预算内足够跑完；没插的板子则快速跳过。
+#ifndef INKCLOCK_HWMATCH_BUDGET_MS
+  #define INKCLOCK_HWMATCH_BUDGET_MS 3000
+#endif
+
+// 探测失败的逐条日志默认关闭。70 多条 "✗ xxx driver does not match hardware"
+// 会淹没串口，反而不容易看到真正重要的信息。
+// 需要排查时在 platformio.ini 里加 -DINKCLOCK_HWMATCH_VERBOSE=1。
+#ifndef INKCLOCK_HWMATCH_VERBOSE
+  #define INKCLOCK_HWMATCH_VERBOSE 0
+#endif
+
 #define HARDWARE_MODEL_ESP32_C3_DEFAULT    1
 #define HARDWARE_MODEL_ESP32_S3_DEFAULT    2
 #define HARDWARE_MODEL_ESP32_S3_WROOM_1    3

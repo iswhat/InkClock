@@ -65,6 +65,9 @@ public:
   DisplayCategory getDisplayType() const override;
   bool matchHardware() override;
 
+  const char* getName() const override;
+  const char* getDeviceId() const override;
+
 private:
   #ifdef USE_TFT_DISPLAY
     TFT_eSPI tft;

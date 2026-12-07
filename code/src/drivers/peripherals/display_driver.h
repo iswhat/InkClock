@@ -71,6 +71,24 @@ public:
   
   // 检测驱动与硬件是否匹配
   virtual bool matchHardware() = 0;
+
+  // ---- 驱动自述身份 ----
+  //
+  // 为什么需要这两个方法：
+  //   原来 DriverRegistry 在注册时把驱动名硬编码成 "Eink_Driver"，
+  //   5 处都是。后果是无论装的是墨水屏还是 TFT，注册表里永远只有一个
+  //   叫 Eink_Driver 的条目：
+  //     - 日志打印 "显示驱动: TFT (ILI9341)" 之后紧接着
+  //       "Display driver registered: Eink_Driver"，前后矛盾；
+  //     - 状态跟踪、事件发布、错误上报全部指向错误的名字；
+  //     - 若真要有第二个显示驱动，注册会因重名直接失败。
+  //
+  //   让驱动自报身份，注册表就变成真正的多态容器，
+  //   新增驱动不必再改注册表代码。
+  virtual const char* getName() const = 0;
+
+  // 设备标识，用于 DriverInfo / 事件载荷。默认复用 getName()。
+  virtual const char* getDeviceId() const { return getName(); }
 };
 
 // 显示驱动工厂类

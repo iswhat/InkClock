@@ -447,6 +447,26 @@ DisplayCategory EinkDisplay::getDisplayType() const {
   return DisplayCategory::DISPLAY_CATEGORY_EINK;
 }
 
+const char* EinkDisplay::getName() const {
+  #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
+    return "Eink_Driver";
+  #elif DISPLAY_TYPE == EINK_75_INCH
+    return "Eink_75_Driver";
+  #else
+    return "Eink_Driver";
+  #endif
+}
+
+const char* EinkDisplay::getDeviceId() const {
+  #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
+    return "eink_420c";
+  #elif DISPLAY_TYPE == EINK_75_INCH
+    return "eink_750c";
+  #else
+    return "eink_unknown";
+  #endif
+}
+
 bool EinkDisplay::matchHardware() {
   // 真探测，而不是"无条件返回 true"。
   //

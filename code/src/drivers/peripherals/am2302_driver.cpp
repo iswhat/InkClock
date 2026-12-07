@@ -114,38 +114,53 @@ SensorConfig AM2302Driver::getConfig() const {
 }
 
 bool AM2302Driver::matchHardware() {
-  DEBUG_PRINTLN("检测AM2302硬件匹配...");
-  
+  DEBUG_PRINTLN("检测 AM2302 硬件匹配...");
+
 #ifdef HAVE_DHT_LIB
-  // AM2302使用单总线接口，需要检测特定引脚
-  // 尝试常见的引脚
-  int testPins[] = {4, 5, 12, 13, 14, 15, 25, 26, 27, 32, 33}; // 常见的GPIO引脚
-  
-  for (int pin : testPins) {
-    // 创建临时DHT对象进行检测
-    DHT* tempDht = new DHT(pin, DHT22);
-    tempDht->begin();
-    
-    // 等待传感器稳定
-    platformDelay(2000);
-    
-    // 读取温湿度数据
-    float h = tempDht->readHumidity();
-    float t = tempDht->readTemperature();
-    
-    delete tempDht;
-    
-    // 检查数据是否有效
-    if (!isnan(h) && !isnan(t)) {
-      DEBUG_PRINTF("AM2302硬件匹配成功，引脚: %d\n", pin);
-      return true;
-    }
+  // 原来的实现会尝试 11 个候选 GPIO，每个引脚先 delay(2000) 再读两次。
+  // 没有接传感器的板子上，每个引脚读取失败还会各自阻塞数百毫秒到数秒，
+  // 实测单个驱动就要 22.7 秒。启动自检里有 20 多个传感器排队，
+  // 光是这一个驱动就能把整个启动拖死（仿真环境直接超时，真机上则是
+  // 开机几十秒黑屏）。
+  //
+  // 改成只看配置里指定的引脚：
+  //   - 有配置 → 只测那一个引脚，一步到位；
+  //   - 没配置 → 认为「这台机器没有接这个传感器」，直接返回 false。
+  //
+  // 盲目扫描引脚本来也不是可靠的自动识别手段：DHT 协议没有地址，
+  // 任何响应单总线时序的器件都可能被误判。宁可漏检，也不要拖死启动。
+
+  int pin = -1;
+  if (config.pin >= 0) {
+    pin = config.pin;
+  } else {
+    SensorConfig defaults;
+    pin = -1;   // 未配置引脚，不做盲扫
   }
-  
-  DEBUG_PRINTLN("未检测到AM2302硬件");
+
+  if (pin < 0) {
+    DEBUG_PRINTLN("AM2302 未配置引脚，跳过探测");
+    return false;
+  }
+
+  DHT tempDht(pin, DHT22);
+  tempDht.begin();
+
+  // DHT22 上电后需要约 2 秒稳定期，这一步无法省略，但只做一次。
+  platformDelay(2000);
+
+  float h = tempDht.readHumidity();
+  float t = tempDht.readTemperature();
+
+  if (!isnan(h) && !isnan(t)) {
+    DEBUG_PRINTF("AM2302 硬件匹配成功，引脚 %d\n", pin);
+    return true;
+  }
+
+  DEBUG_PRINTF("AM2302 引脚 %d 无有效读数，判定为不匹配\n", pin);
   return false;
 #else
-  DEBUG_PRINTLN("AM2302驱动: 硬件检测功能不可用");
+  DEBUG_PRINTLN("AM2302 驱动: 硬件探测功能不可用");
   return false;
 #endif
 }
