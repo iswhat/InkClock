@@ -16,4 +16,4 @@
 [wokwi]
 version = 1
 firmware = "flasher_args.json"
-elf = ".pio/build/esp32-wokwi/firmware.elf"
+elf = ".pio/build/esp32-tft/firmware.elf"

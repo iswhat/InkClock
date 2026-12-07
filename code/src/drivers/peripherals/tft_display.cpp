@@ -1,4 +1,18 @@
 #include "tft_display.h"
+
+// ==== 配置生效自检 ====
+// 这里只验证哨兵宏，不验证 TFT_eSPI.cpp 那个翻译单元。
+// 后者由 platformio.ini 的 -include 保证（对所有翻译单元生效）；
+// 若 -include 丢失，TFT_eSPI.cpp 会退回库内默认引脚（PIN_D7/D6/...），
+// 编译照样通过，但接屏不亮。因此下面这条断言虽只保护本单元，
+// 配合 `python -m platformio run -e esp32-tft` 的 Flash 数值变化
+// （78.7% 默认配置 / 78.2% 自定义配置）可交叉确认。
+#ifdef USE_TFT_DISPLAY
+  #ifndef INKCLOCK_TFT_SETUP_APPLIED
+    #error "tft_setup.h not applied. Check -include in platformio.ini [env:esp32-tft]"
+  #endif
+#endif
+
 #include "coresystem/config.h"
 #include "coresystem/platform_abstraction.h"
 #include <SPI.h>

@@ -19,6 +19,20 @@
 //   76~79%，不可能同时编两个驱动进来）。display_manager 对二者一视同仁。
 
 #ifdef USE_TFT_DISPLAY
+  // TFT_eSPI 的配置必须在它自己的头文件之前注入。
+  //
+  // TFT_eSPI 的加载顺序是：
+  //   1. 若 __has_include(<tft_setup.h>) 成立，加载它
+  //   2. 否则 #include <User_Setup_Select.h>（库内默认配置）
+  // 库内默认配置的引脚与本项目不一致，接了屏也不亮。而把 tft_setup.h
+  // 放进 include 路径的做法，在路径含空格时（本项目位于
+  // "E:\QwenPaw Documents"）会被 PlatformIO 拆散，导致 __has_include
+  // 找不到文件、静默回退到默认配置——这种"看起来配了其实没配"的状态
+  // 最难排查。
+  //
+  // 因此改为显式包含：先定义 USER_SETUP_LOADED 阻止 TFT_eSPI 再去读
+  // User_Setup_Select.h，然后直接把我们的配置引进来。这样不依赖
+  // include 路径、不依赖 -include，重装依赖也不会被覆盖。
   #include <TFT_eSPI.h>
 #endif
 
