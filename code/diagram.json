@@ -8,37 +8,136 @@
       "id": "esp",
       "top": 0,
       "left": 0,
-      "attrs": { "flashSize": "4" }
+      "attrs": {
+        "flashSize": "4"
+      }
     },
     {
       "type": "wokwi-pushbutton",
       "id": "btn1",
       "top": -60,
       "left": 220,
-      "attrs": { "color": "green", "label": "BOOT" }
+      "attrs": {
+        "color": "green",
+        "label": "BOOT"
+      }
     },
     {
       "type": "wokwi-led",
       "id": "led1",
       "top": -40,
       "left": 340,
-      "attrs": { "color": "green" }
+      "attrs": {
+        "color": "green"
+      }
     },
     {
       "type": "wokwi-resistor",
       "id": "r1",
       "top": 20,
       "left": 360,
-      "attrs": { "value": "220" }
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-ili9341",
+      "id": "lcd1",
+      "top": -180,
+      "left": 480,
+      "attrs": {}
     }
   ],
   "connections": [
-    [ "esp:TX", "$serialMonitor:RX", "", [] ],
-    [ "esp:RX", "$serialMonitor:TX", "", [] ],
-    [ "btn1:1.l", "esp:IO0", "green", [] ],
-    [ "btn1:2.l", "esp:GND.1", "black", [] ],
-    [ "esp:IO5", "led1:A", "green", [] ],
-    [ "led1:C", "r1:1", "black", [] ],
-    [ "r1:2", "esp:GND.2", "black", [] ]
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "btn1:1.l",
+      "esp:0",
+      "green",
+      []
+    ],
+    [
+      "btn1:2.l",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:5",
+      "led1:A",
+      "green",
+      []
+    ],
+    [
+      "led1:C",
+      "r1:1",
+      "black",
+      []
+    ],
+    [
+      "r1:2",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "lcd1:MOSI",
+      "esp:23",
+      "green",
+      []
+    ],
+    [
+      "lcd1:MISO",
+      "esp:19",
+      "blue",
+      []
+    ],
+    [
+      "lcd1:SCK",
+      "esp:18",
+      "yellow",
+      []
+    ],
+    [
+      "lcd1:CS",
+      "esp:15",
+      "orange",
+      []
+    ],
+    [
+      "lcd1:D/C",
+      "esp:27",
+      "purple",
+      []
+    ],
+    [
+      "lcd1:RST",
+      "esp:EN",
+      "red",
+      []
+    ],
+    [
+      "lcd1:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "lcd1:GND",
+      "esp:GND.3",
+      "black",
+      []
+    ]
   ]
 }

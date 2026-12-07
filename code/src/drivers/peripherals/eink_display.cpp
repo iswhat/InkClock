@@ -534,24 +534,38 @@ void EinkDisplay::updateRefreshRegion() {
     return;
   }
   
-  // 检查是否有需要刷新的区域
-  if (refreshX1 >= width || refreshY1 >= height || refreshX2 < 0 || refreshY2 < 0 || refreshX1 > refreshX2 || refreshY1 > refreshY2) {
-    // 没有需要刷新的区域
+  // 检查是否有需要刷新的区域。
+  // 注意顺序：先判 < 0 再判 >= width，因为无符号时前者恒假、后者会把
+  // 65535 当成"超出宽度"处理，两种语义都不是我们想要的。
+  if (refreshX1 < 0 || refreshY1 < 0 || refreshX2 < 0 || refreshY2 < 0 ||
+      refreshX1 > refreshX2 || refreshY1 > refreshY2 ||
+      refreshX1 >= (int16_t)width || refreshY1 >= (int16_t)height) {
     DEBUG_PRINTLN("没有需要刷新的区域");
     return;
   }
-  
+
   // 优化刷新区域
   optimizeRefreshRegion();
-  
+
+  // 优化后可能被收缩/扩展，重新做一次越界钳制，避免把非法值传给面板
+  if (refreshX1 < 0) refreshX1 = 0;
+  if (refreshY1 < 0) refreshY1 = 0;
+  if (refreshX2 >= (int16_t)width)  refreshX2 = width  - 1;
+  if (refreshY2 >= (int16_t)height) refreshY2 = height - 1;
+  if (refreshX1 > refreshX2 || refreshY1 > refreshY2) {
+    DEBUG_PRINTLN("刷新区域裁剪后无效");
+    resetRefreshRegion();
+    return;
+  }
+
   // 计算刷新区域的宽度和高度
-  uint16_t w = refreshX2 - refreshX1 + 1;
-  uint16_t h = refreshY2 - refreshY1 + 1;
+  uint16_t w = (uint16_t)(refreshX2 - refreshX1 + 1);
+  uint16_t h = (uint16_t)(refreshY2 - refreshY1 + 1);
   
   DEBUG_PRINTF("执行刷新区域更新: x=%d, y=%d, w=%d, h=%d\n", refreshX1, refreshY1, w, h);
   
   // 执行局部更新
-  update(refreshX1, refreshY1, w, h);
+  update((int16_t)refreshX1, (int16_t)refreshY1, w, h);
   
   // 重置刷新区域
   resetRefreshRegion();
@@ -639,29 +653,34 @@ void EinkDisplay::mergeRefreshRegions() {
 
 // 优化刷新区域
 void EinkDisplay::optimizeRefreshRegion() {
-  // 优化刷新区域，确保区域大小合理
-  // 例如，对于小区域，可以扩大到最小刷新单元
-  const uint16_t minRefreshSize = 8; // 最小刷新单元
-  
-  uint16_t w = refreshX2 - refreshX1 + 1;
-  uint16_t h = refreshY2 - refreshY1 + 1;
-  
+  // 把过小的区域扩展到最小刷新单元。
+  //
+  // 原实现在这里有两个真实缺陷：
+  //   1. centerX 用 uint16_t，centerX < minRefreshSize/2 时相减会下溢成
+  //      65532 这样的巨大坐标；随后的 `if (refreshX1 < 0)` 对无符号数恒假，
+  //      越界值被原样保留并传给 setPartialWindow()。
+  //   2. `refreshX2 = centerX + 4` 在屏幕右边缘会越过 width-1，
+  //      原来的 `>= width` 判断能挡住，但左边界挡不住。
+  // 现在统一用 int16_t 运算，扩展后再钳制到 [0, width-1]。
+  const int16_t minRefreshSize = 8;
+
+  int16_t w = refreshX2 - refreshX1 + 1;
+  int16_t h = refreshY2 - refreshY1 + 1;
+
   if (w < minRefreshSize) {
-    uint16_t centerX = (refreshX1 + refreshX2) / 2;
+    int16_t centerX = (refreshX1 + refreshX2) / 2;
     refreshX1 = centerX - minRefreshSize / 2;
     refreshX2 = centerX + minRefreshSize / 2;
-    // 确保不超出屏幕范围
     if (refreshX1 < 0) refreshX1 = 0;
-    if (refreshX2 >= width) refreshX2 = width - 1;
+    if (refreshX2 >= (int16_t)width) refreshX2 = width - 1;
   }
-  
+
   if (h < minRefreshSize) {
-    uint16_t centerY = (refreshY1 + refreshY2) / 2;
+    int16_t centerY = (refreshY1 + refreshY2) / 2;
     refreshY1 = centerY - minRefreshSize / 2;
     refreshY2 = centerY + minRefreshSize / 2;
-    // 确保不超出屏幕范围
     if (refreshY1 < 0) refreshY1 = 0;
-    if (refreshY2 >= height) refreshY2 = height - 1;
+    if (refreshY2 >= (int16_t)height) refreshY2 = height - 1;
   }
 }
 

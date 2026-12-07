@@ -309,10 +309,19 @@ private:
   
   // 刷新区域管理
   bool refreshRegionEnabled;    // 是否启用刷新区域管理
-  uint16_t refreshX1;           // 刷新区域左上角X坐标
-  uint16_t refreshY1;           // 刷新区域左上角Y坐标
-  uint16_t refreshX2;           // 刷新区域右下角X坐标
-  uint16_t refreshY2;           // 刷新区域右下角Y坐标
+  // 刷新区域用有符号类型。
+  //
+  // 原来这四个是 uint16_t，带来两个真实缺陷：
+  //   1. `refreshX2 < 0` 恒为 false（无符号永远不小于 0），边界检查是死代码，
+  //      编译器直接报 -Wtype-limits "comparison is always false"。
+  //   2. 用 -1 表示"无效区域"时会被存成 65535，反而绕过所有边界判断。
+  //   3. optimizeRefreshRegion() 里 `centerX - minRefreshSize/2` 在 centerX < 4
+  //      时下溢成 65532 这种巨大坐标，而 `if (refreshX1 < 0)` 永远救不回来，
+  //      越界值会直接传给 setPartialWindow()。缩到 <8px 的小区域就会触发。
+  int16_t refreshX1;            // 刷新区域左上角X坐标（-1 表示无）
+  int16_t refreshY1;            // 刷新区域左上角Y坐标（-1 表示无）
+  int16_t refreshX2;            // 刷新区域右下角X坐标（-1 表示无）
+  int16_t refreshY2;            // 刷新区域右下角Y坐标（-1 表示无）
   
   // 刷新模式
   RefreshMode currentRefreshMode; // 当前刷新模式
