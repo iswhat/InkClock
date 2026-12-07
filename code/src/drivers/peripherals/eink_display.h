@@ -194,6 +194,12 @@ public:
    * @return bool 是否匹配
    */
   bool matchHardware() override;
+
+  // 驱动自述身份。注册表据此决定键名，不再硬编码。
+  // 返回的字面量与历史日志中的 "Eink_Driver" 保持一致，
+  // 以免破坏已有的日志解析脚本。
+  const char* getName() const override;
+  const char* getDeviceId() const override;
   
   /**
    * @brief 启用刷新区域管理

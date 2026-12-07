@@ -216,18 +216,39 @@ DisplayCategory TftDisplay::getDisplayType() const {
   return DisplayCategory::DISPLAY_CATEGORY_EINK;
 }
 
+const char* TftDisplay::getName() const {
+  return "TFT_Driver";
+}
+
+const char* TftDisplay::getDeviceId() const {
+  return "tft_ili9341";
+}
+
 bool TftDisplay::matchHardware() {
   #ifndef USE_TFT_DISPLAY
     return false;
   #endif
 
-  // 与墨水屏一样，不能无条件 return true。
-  // TFT 的判定依据是：驱动已编译进来 + 引脚配置合法 + 面板已成功初始化。
-  if (width <= 0 || height <= 0) {
-    DEBUG_PRINTLN("[tft] 未初始化或尺寸为 0，跳过");
-    return false;
-  }
+  // checkDisplayDrivers() 是在 init() 之前调用的，所以这里不能依赖
+  // width/height —— 它们要到 init() 成功之后才有值。原来的写法
+  // 在这里必然返回 false，于是 TFT 被判定为不匹配，随后
+  // disableIncompatibleModules() 又把它标成 ERROR，
+  // 打印出 "ERROR [display] TFT_Driver"，但屏幕其实完全正常。
+  //
+  // matchHardware() 回答的是「这套硬件配置上能不能用这个驱动」，
+  // 与「是否已经初始化」是两件事。对 TFT 来说，能编译进来就说明引脚
+  // 配置已被 -include 注入并过了静态断言，此时唯一还能出错的是
+  // TFT_eSPI 初始化本身，那属于 init() 的职责，不归这里判断。
 
-  DEBUG_PRINTF("[tft] 匹配成功 %dx%d\n", (int)width, (int)height);
+  #if !defined(TFT_CS) || !defined(TFT_DC) || !defined(TFT_RST)
+    DEBUG_PRINTLN("[tft] 引脚宏不完整，判定为不匹配");
+    return false;
+  #endif
+
+  if (width > 0 && height > 0) {
+    DEBUG_PRINTF("[tft] 匹配成功 %dx%d\n", (int)width, (int)height);
+  } else {
+    DEBUG_PRINTLN("[tft] 引脚配置完整，驱动可用（尚未初始化）");
+  }
   return true;
 }
