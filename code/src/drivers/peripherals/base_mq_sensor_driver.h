@@ -74,9 +74,39 @@ public:
       return false;
     }
     
-    // 使用配置中的引脚，或默认引脚
-    pin = (this->config.pin != -1) ? this->config.pin : 36; // 使用GPIO36作为默认模拟输入引脚
-    
+    // 使用配置中的引脚，或默认引脚。
+    //
+    // 原来的写法是 `config.pin != -1 ? config.pin : 36`，即没配就默认 36。
+    // 问题在于「没配」本来就应该意味着「这台机器没有这个传感器」，
+    // 而不是「帮我随便找个引脚读一下」。启动扫描时 4 个 MQ 类驱动
+    // （MQ-2 / MQ-5 / MQ-7 / MQ-135）会全部落到 GPIO36 上，
+    // 四个传感器共用一根模拟线，读数互相污染且完全没有意义。
+    //
+    // 更严重的是：在没有 ADC 外设的环境里（仿真器缺少 ADC 模型），
+    // analogRead(36) 会直接访问未实现的外设寄存器并触发 panic，
+    // 整个启动流程崩在这里——栈回溯确认：
+    //   BaseMQSensorDriver::init -> __analogRead -> adc_oneshot_read -> xt_highint5
+    //
+    // 改为：未配置引脚就直接不初始化。这与 AM2302/DHT22 的处理一致，
+    // 也符合「硬件组合由配置声明」的设计。
+    if (this->config.pin < 0) {
+      Serial.printf("%s 未配置引脚，跳过初始化\n", typeName.c_str());
+      return false;
+    }
+
+    pin = this->config.pin;
+
+    // 模拟通道必须落在 ESP32 的 ADC 可用引脚上。
+    // ADC1: 32-39；ADC2: 0/2/4/12-15/25-27（且与 WiFi 冲突）。
+    // 这里只放行 ADC1，ADC2 在 WiFi 开启后不可用，放进来反而制造运行时故障。
+#if defined(ESP32)
+    if (!((pin >= 32 && pin <= 39))) {
+      Serial.printf("%s 引脚 %d 不在 ADC1 可用范围，跳过初始化\n",
+                    typeName.c_str(), pin);
+      return false;
+    }
+#endif
+
     // 设置传感器引脚为输入
     pinMode(pin, INPUT);
     
