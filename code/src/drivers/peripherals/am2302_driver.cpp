@@ -1,4 +1,5 @@
 #include "am2302_driver.h"
+#include "single_wire_probe.h"
 #include "coresystem/platform_abstraction.h"
 
 // 定义DHT引脚
@@ -117,47 +118,43 @@ bool AM2302Driver::matchHardware() {
   DEBUG_PRINTLN("检测 AM2302 硬件匹配...");
 
 #ifdef HAVE_DHT_LIB
-  // 原来的实现会尝试 11 个候选 GPIO，每个引脚先 delay(2000) 再读两次。
-  // 没有接传感器的板子上，每个引脚读取失败还会各自阻塞数百毫秒到数秒，
-  // 实测单个驱动就要 22.7 秒。启动自检里有 20 多个传感器排队，
-  // 光是这一个驱动就能把整个启动拖死（仿真环境直接超时，真机上则是
-  // 开机几十秒黑屏）。
+  // ===== 为什么这里必须极其保守 =====
   //
-  // 改成只看配置里指定的引脚：
-  //   - 有配置 → 只测那一个引脚，一步到位；
-  //   - 没配置 → 认为「这台机器没有接这个传感器」，直接返回 false。
+  // DHT 库的 read() 里有两个没有超时的忙等循环（DHT.cpp 第 378、386 行）：
   //
-  // 盲目扫描引脚本来也不是可靠的自动识别手段：DHT 协议没有地址，
-  // 任何响应单总线时序的器件都可能被误判。宁可漏检，也不要拖死启动。
+  //     while ((*portInputRegister(_port) & _bit) == portState) { ... }
+  //     while (digitalRead(_pin) == level) { ... }
+  //
+  // 引脚悬空、没有上拉、或传感器不应答时，这两个循环永远不会退出。
+  // 这不是"慢"，是"卡死"——实测单个驱动 22.7 秒，而这个值本身也只是
+  // 被别的东西打断的结果，不是可控的上限。
+  //
+  // 库改不了（重装会被覆盖），所以策略是：**让不可能成功的调用根本不发生**。
+  //
+  // 三道闸门，任一不过就直接判定不匹配：
 
-  int pin = -1;
-  if (config.pin >= 0) {
-    pin = config.pin;
-  } else {
-    SensorConfig defaults;
-    pin = -1;   // 未配置引脚，不做盲扫
-  }
-
-  if (pin < 0) {
-    DEBUG_PRINTLN("AM2302 未配置引脚，跳过探测");
+  // 三道闸门统一由 SingleWireProbe 实现，见 single_wire_probe.h。
+  // 只有全部通过才允许进入协议握手——否则 DHT 库会在忙等循环里卡死。
+  if (!SingleWireProbe::canAttempt(config.pin, "AM2302")) {
     return false;
   }
 
-  DHT tempDht(pin, DHT22);
+  // 通过三道闸门后，才真正进入协议握手。
+  // DHT22 上电需要约 2 秒稳定期，这一步无法省，但只做一次，
+  // 且此时已经确保该引脚上有设备。
+  DHT tempDht(config.pin, DHT22);
   tempDht.begin();
-
-  // DHT22 上电后需要约 2 秒稳定期，这一步无法省略，但只做一次。
   platformDelay(2000);
 
   float h = tempDht.readHumidity();
   float t = tempDht.readTemperature();
 
   if (!isnan(h) && !isnan(t)) {
-    DEBUG_PRINTF("AM2302 硬件匹配成功，引脚 %d\n", pin);
+    DEBUG_PRINTF("AM2302 硬件匹配成功，引脚 %d\n", config.pin);
     return true;
   }
 
-  DEBUG_PRINTF("AM2302 引脚 %d 无有效读数，判定为不匹配\n", pin);
+  DEBUG_PRINTF("AM2302 引脚 %d 无有效读数，判定为不匹配\n", config.pin);
   return false;
 #else
   DEBUG_PRINTLN("AM2302 驱动: 硬件探测功能不可用");

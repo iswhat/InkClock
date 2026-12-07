@@ -91,6 +91,16 @@ private:
   batteryPercentage = 0;
   isCharging = false;
   isLowPowerMode = false;
+
+  // 是否启用电池检测，取决于硬件配置是否声明了电池。
+  // 只有同时满足「编译期声明」和「引脚有效」才启用。
+  #if defined(INKCLOCK_HAS_BATTERY) && defined(BATTERY_ADC_PIN)
+    hasBattery = true;
+    batteryAdcReady = true;
+  #else
+    hasBattery = false;
+    batteryAdcReady = false;
+  #endif
   }
   
   // 系统状态
@@ -135,6 +145,19 @@ private:
   int batteryPercentage;
   bool isCharging;
   bool isLowPowerMode;
+
+  // 电池探测状态。
+  //
+  // hasBattery 决定要不要走电量检测这条路径：只有硬件配置声明了
+  // INKCLOCK_HAS_BATTERY 且引脚有效时才置 true。多数 InkClock 是
+  // USB 常供电，没有电池——对它们来说电量判断整个都是多余的，
+  // 而原来的实现会每秒读一次 ADC，既浪费又埋着阻塞风险。
+  //
+  // batteryAdcReady 是运行期的熔断开关：连续读到 0 或满量程
+  // 说明电路异常，置 false 后不再访问 ADC，避免反复触发坏路径。
+  bool hasBattery = false;
+  bool batteryAdcReady = false;
+  int batteryAdcBadCount = 0;
   
   // 资源监控和性能分析
   struct SystemStats {
@@ -181,15 +204,48 @@ private:
   }
   
   // 读取电池电压
+  //
+  // 这里有三个必须处理的问题：
+  //
+  // 1. BATTERY_ADC_PIN 原来是无条件定义的（config.h 里写死 34），
+  //    于是每块板子、每次开机都会去读 ADC34。没有电池分压电路的板子
+  //    读到的是悬空值，据此算出的电量毫无意义，还可能误触低功耗模式。
+  //    改为：只有硬件配置显式声明了电池引脚才读。
+  //
+  // 2. analogRead 是同步阻塞的。主循环每秒调一次，一旦 ADC 不响应
+  //    （引脚异常、驱动冲突、仿真器无 ADC 模型），
+  //    adc_oneshot_read 会一直等，触发中断看门狗 → 死机重启。
+  //    栈回溯确认过这条路径：
+  //      CoreSystem::run -> updatePowerState -> readBatteryVoltage
+  //        -> __analogRead -> adc_oneshot_read -> Interrupt wdt timeout
+  //    改为：读失败就保持上一次的有效值，不重试、不阻塞。
+  //
+  // 3. 连续多次读到异常值（0 或满量程）说明电路有问题，
+  //    此时应停止参与电量判断，而不是把 0V 当成"电量耗尽"。
   float readBatteryVoltage() {
-    // 默认实现，返回模拟读取值
-    #ifdef BATTERY_ADC_PIN
-      int adcValue = analogRead(BATTERY_ADC_PIN);
-      float voltage = adcValue * (FULL_BATTERY_VOLTAGE / 4096.0);
-      return voltage;
-    #else
-      return 0.0;
-    #endif
+#if defined(BATTERY_ADC_PIN) && defined(INKCLOCK_HAS_BATTERY)
+    if (!batteryAdcReady) {
+      return batteryVoltage;   // 尚未探测成功，沿用上次值
+    }
+
+    int adcValue = analogRead(BATTERY_ADC_PIN);
+
+    // 0 和 4095 通常意味着引脚悬空或短接，不是真实电压。
+    if (adcValue <= 0 || adcValue >= 4095) {
+      if (++batteryAdcBadCount >= 3) {
+        Serial.printf("[power] 电池 ADC 读数异常(%d)，停止电量检测\n", adcValue);
+        batteryAdcReady = false;
+        hasBattery = false;
+      }
+      return batteryVoltage;
+    }
+    batteryAdcBadCount = 0;
+
+    return adcValue * (FULL_BATTERY_VOLTAGE / 4096.0f);
+#else
+    // 未声明电池硬件，直接返回 0，不做任何 ADC 访问。
+    return 0.0f;
+#endif
   }
   
   // 计算电池百分比
@@ -251,7 +307,14 @@ private:
     unsigned long now = millis();
     if (now - lastPowerUpdate > 1000) { // 每秒更新一次
       lastPowerUpdate = now;
-      
+
+      // 没有电池的硬件（多数是 USB 供电），电量相关逻辑整体跳过。
+      // 原来不管有没有电池都每秒读一次 ADC 并跑低电量判断，
+      // 在无电池板子上会得到一个恒定的错误电量值。
+      if (!hasBattery) {
+        return;
+      }
+
       // 读取电池电压
       batteryVoltage = readBatteryVoltage();
       batteryPercentage = calculateBatteryPercentage(batteryVoltage);

@@ -1,4 +1,5 @@
 #include "bh1750_driver.h"
+#include "i2c_probe_guard.h"
 
 // 定义BH1750地址
 #define BH1750_ADDRESS 0x23
@@ -99,6 +100,12 @@ bool BH1750Driver::matchHardware() {
   
   // 尝试创建BH1750对象并检测两个可能的地址
   BH1750* tempBh1750 = new BH1750();
+
+  // 先看总线上有没有设备。BH1750 的 begin() 会对每个候选地址
+  // 发一次写事务，总线全空时两次都要撞满超时，合计 2~3 秒。
+  if (!I2CProbeGuard::busHasAnyDevice()) {
+    return false;
+  }
   
   for (uint8_t address : addresses) {
     if (tempBh1750->begin(BH1750::CONTINUOUS_HIGH_RES_MODE, address)) {

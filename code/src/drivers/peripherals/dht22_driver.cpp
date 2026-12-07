@@ -1,4 +1,5 @@
 #include "dht22_driver.h"
+#include "single_wire_probe.h"
 #include "coresystem/platform_abstraction.h"
 
 // 定义DHT_PIN
@@ -116,30 +117,33 @@ SensorConfig DHT22Driver::getConfig() const {
 }
 
 bool DHT22Driver::matchHardware() {
-  DEBUG_PRINTLN("检测DHT22硬件匹配...");
-  
+  DEBUG_PRINTLN("检测 DHT22 硬件匹配...");
+
 #ifdef HAVE_DHT_LIB
-  // 尝试在默认引脚上初始化DHT22传感器
-  DHT tempDHT(DHT_PIN, DHT22);
-  tempDHT.begin();
-  
-  // 等待传感器稳定
-  platformDelay(2000);
-  
-  // 尝试读取数据
-  float h = tempDHT.readHumidity();
-  float t = tempDHT.readTemperature();
-  
-  // 检查数据是否有效
-  if (!isnan(h) && !isnan(t)) {
-    DEBUG_PRINTLN("DHT22硬件匹配成功");
-    return true;
-  } else {
-    DEBUG_PRINTLN("DHT22硬件匹配失败：读取数据无效");
+  // 与 AM2302 同理：DHT 库的 read() 有未设超时的忙等循环，
+  // 引脚无设备时会永久卡住。必须先过 SingleWireProbe 的三道闸门。
+  if (!SingleWireProbe::canAttempt(config.pin, "DHT22")) {
     return false;
   }
+
+  DHT tempDHT(config.pin, DHT22);
+  tempDHT.begin();
+
+  // DHT22 上电稳定期，无法省略，但只做一次。
+  platformDelay(2000);
+
+  float h = tempDHT.readHumidity();
+  float t = tempDHT.readTemperature();
+
+  if (!isnan(h) && !isnan(t)) {
+    DEBUG_PRINTF("DHT22 硬件匹配成功，引脚 %d\n", config.pin);
+    return true;
+  }
+
+  DEBUG_PRINTF("DHT22 引脚 %d 无有效读数，判定为不匹配\n", config.pin);
+  return false;
 #else
-  DEBUG_PRINTLN("DHT22驱动: 硬件检测功能不可用");
+  DEBUG_PRINTLN("DHT22 驱动: 硬件探测功能不可用");
   return false;
 #endif
 }

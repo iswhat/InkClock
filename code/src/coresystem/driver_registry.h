@@ -145,8 +145,17 @@ private:
    * 私有构造函数，用于初始化驱动注册中心。
    */
   DriverRegistry() {
-    scanningEnabled = true;
-    scanInterval = 30000; // 默认30秒扫描一次
+    // 周期扫描默认关闭。
+    //
+    // 原来开着 30 秒一次的全量扫描，后果是主循环里每半分钟就把
+    // 所有驱动重新 init() 一遍——I2C 探测、单总线握手全部重来，
+    // 期间主循环被完全占住（实测每轮扫描数百毫秒到数秒）。
+    //
+    // 而扫描本身在 init() 里已经完整做过一次了，硬件不会自己插拔。
+    // 真有热插拔需求时，调用方显式调 scanDevices()，
+    // 或者调 setScanningEnabled(true) 打开。
+    scanningEnabled = false;
+    scanInterval = 30000; // 仅在显式开启周期扫描时生效
     lastScanTime = 0;
     eventBus = EventBus::getInstance();
     #if PLATFORM_ESP32
@@ -1338,7 +1347,7 @@ public:
     return scanningEnabled;
   }
   
-  // 循环处理，用于定期扫描设备
+  // 循环处理。默认不做任何事——周期扫描默认关闭，见构造函数注释。
   void loop() {
     // 定期扫描设备。
     //

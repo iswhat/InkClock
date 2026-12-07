@@ -1,4 +1,5 @@
 #include "base_sensor_driver.h"
+#include "i2c_probe_guard.h"
 #include "../../coresystem/platform_abstraction.h"
 #include "../../coresystem/config.h"
 
@@ -92,6 +93,19 @@ void BaseSensorDriver::recordSuccess() {
 
 bool BaseSensorDriver::matchHardware() {
   DEBUG_PRINTLN("检测传感器硬件匹配...");
+
+  // 在真正 init() 之前先确认总线上有没有设备。
+  //
+  // 各驱动子类的 init() 都会实例化库对象并调 begin()，而 begin()
+  // 内部是一次 I2C 写事务。总线上没有设备时，这次事务要等满一个
+  // 完整的 I2C 超时周期才返回 false——实测单次 1~1.5 秒。
+  // 系统启动时会串行探测二十多个传感器，累计十几秒白等。
+  //
+  // 这里先做一次总线整体扫描：总线全空则整批跳过，
+  // 有设备再逐个正常探测。扫描本身命中即停，开销可忽略。
+  if (!I2CProbeGuard::busHasAnyDevice()) {
+    return false;
+  }
   
   // 创建一个默认配置用于硬件检测
   SensorConfig defaultConfig;
