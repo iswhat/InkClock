@@ -40,9 +40,47 @@ InkClock是一款基于多种开发板的在线墨水屏时钟万年历系统，
 - STM32
 - RP2040
 
+#### 显示驱动架构
+
+显示层是「一个接口、两个实现」，由 `coresystem/config.h` 里的 `DISPLAY_TYPE` 决定编译哪一个。
+两个驱动都实现同一个 `IDisplayDriver` 接口，`display_manager` 对二者一视同仁。
+
+| 驱动 | 库 | 面板 | 用途 |
+|------|-----|------|------|
+| `EinkDisplay` | GxEPD2 1.6.7 | 4.2" 三色 GDEW042Z15（400×300，UC8176）/ 7.5" 三色 | 真机主路径 |
+| `TftDisplay` | TFT_eSPI 2.5.43 | ILI9341（240×320） | 仿真可见路径 |
+
+**为什么要有 TFT 通路**：Wokwi 没有 e-paper 部件，墨水屏的行为只能靠串口日志间接推断。
+TFT 通路的价值在于「能真的看到画面」——先用它证明 `display_manager` 的布局、绘制、
+刷新逻辑正确，再谈墨水屏渲染才有意义。只有先证明绘制逻辑对，后面排查墨水屏才不会
+把"布局算错"和"驱动没生效"混为一谈。
+
+**切换方式**：只改 `code/src/coresystem/config.h` 一个地方
+
+```c
+#define DISPLAY_TYPE EINK_42_INCH_HEMA   // 墨水屏（默认）
+#define DISPLAY_TYPE DISPLAY_TFT_ILI9341 // TFT（仿真/接 TFT 屏）
+```
+
+`config.h` 会根据 `DISPLAY_TYPE` 自动推导 `USE_EINK_DISPLAY` / `USE_TFT_DISPLAY`，
+不需要在多个文件里手动维护开关。之所以必须二选一，是因为 Flash 占用已达 77%，
+`GxEPD2` + `TFT_eSPI` 同时编进去会直接超出 1.25MB 的 app 分区。
+
+**引脚定义**：所有引脚统一在 `config.h` 中定义，是唯一来源
+
+| 墨水屏 | 引脚 | TFT | 引脚 |
+|--------|------|-----|------|
+| `EINK_CS` | 5 | `TFT_CS` | 15 |
+| `EINK_DC` | 17 | `TFT_DC` | 27 |
+| `EINK_RST` | 16 | `TFT_RST` | -1（共用复位） |
+| `EINK_BUSY` | 4 | `TFT_MOSI` | 23 |
+| | | `TFT_MISO` | 19 |
+| | | `TFT_SCLK` | 18 |
+
 #### 墨水屏显示
-- 支持多种尺寸的墨水屏：2.13"、2.9"、4.2"、5.83"、7.5"等
-- 支持黑白、黑白红、黑白黄等多种颜色模式
+- 4.2" 三色（黑/白/红）GDEW042Z15，400×300，UC8176 —— 当前默认
+- 7.5" 三色（黑/白/红）GDEW075Z08，640×384
+- 驱动统一使用 **GxEPD2**（不再使用 GxEPD 第一代 API）
 
 #### 传感器支持
 - **温度湿度**：DHT11/22、AM2302、SHT30/31/40、HTU21D、HDC1080、BME280、BME680
@@ -67,6 +105,19 @@ InkClock是一款基于多种开发板的在线墨水屏时钟万年历系统，
 | 硬件物料选型指南 | 硬件组件选型参考 | [doc/硬件物料选型指南.md](doc/硬件物料选型指南.md) |
 | 电路设计指南 | 电路设计和PCB布局指南 | [doc/电路设计指南.md](doc/电路设计指南.md) |
 | 开发硬件说明 | 开发板和硬件组件详细说明 | [doc/开发硬件说明.md](doc/开发硬件说明.md) |
+
+### 工程与运维文档（`docs/`）
+
+| 文档 | 内容 |
+|------|------|
+| [P0-P3_TASKS.md](docs/P0-P3_TASKS.md) | 分级任务清单，含依赖关系图与三级验收标准（L1 编译 / L2 启动 / L3 行为） |
+| [OPTIMIZATION_CHECKLIST.md](docs/OPTIMIZATION_CHECKLIST.md) | 代码优化检查项与实测结论 |
+| [SIMULATION.md](docs/SIMULATION.md) | Wokwi 仿真环境搭建与可视化调试 |
+| [SIMULATOR_STRATEGY.md](docs/SIMULATOR_STRATEGY.md) | 仿真方案选型与取舍 |
+| [WOKWI_VSCODE_SETUP.md](docs/WOKWI_VSCODE_SETUP.md) | Wokwi 与 VS Code 集成配置 |
+| [BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md) | 多运行时后端选型与共存方案 |
+| [API_CONTRACT.md](docs/API_CONTRACT.md) | 118 条 API 路由契约（自动生成，唯一权威） |
+| [STATIC_AUDIT_REPORT.md](docs/STATIC_AUDIT_REPORT.md) | 全项目静态审阅报告 |
 
 ## 项目结构
 
@@ -125,8 +176,8 @@ InkClock/
 │   │   │   │   ├── bmp388_driver.cpp/h        # BMP388气压传感器驱动
 │   │   │   │   ├── dht22_driver.cpp/h         # DHT22温湿度传感器驱动
 │   │   │   │   ├── display_driver.h           # 显示驱动接口
-│   │   │   │   ├── eink_display.cpp/h         # 墨水屏显示管理
-│   │   │   │   ├── eink_driver.cpp/h          # 墨水屏驱动
+│   │   │   │   ├── eink_display.cpp/h          # 墨水屏驱动（GxEPD2 / GDEW042Z15）
+│   │   │   │   ├── tft_display.cpp/h           # TFT 驱动（TFT_eSPI / ILI9341）
 │   │   │   │   ├── gy30_driver.cpp/h          # GY30光照传感器驱动
 │   │   │   │   ├── hc_sr501_driver.cpp/h      # HC-SR501人体感应传感器驱动
 │   │   │   │   ├── hc_sr505_driver.cpp/h      # HC-SR505人体感应传感器驱动
@@ -167,17 +218,34 @@ InkClock/
 │   ├── doc/            # 文档目录
 │   ├── hardware/       # 硬件相关文件
 │   ├── tool/           # 工具脚本
-│   ├── webserver/      # Web服务器代码
-│   │   ├── config/     # Web服务器配置
-│   │   ├── public/     # Web服务器静态文件
-│   │   ├── src/        # Web服务器源代码
+│   ├── webserver_php/      # 中间服务端 · 运行时：PHP 8.3 + SQLite
+│   │   ├── config/     # Web 服务器配置
+│   │   ├── public/     # Web 服务器静态文件
+│   │   ├── src/        # Web 服务器源代码
 │   │   │   ├── Controller/     # 控制器
 │   │   │   ├── Model/          # 模型
 │   │   │   ├── Service/        # 服务
 │   │   │   └── Utils/          # 工具
-│   │   └── index.php   # Web服务器入口
+│   │   └── index.php   # Web 服务器入口
+│   ├── webserver_worker/   # 中间服务端 · 运行时：Cloudflare Workers + D1
+│   │   ├── schema.sql  # 17 张表（与 PHP 版同构）
+│   │   ├── src/        # 118 条路由的 TypeScript 实现
+│   │   └── README.md   # 部署与已知差异说明
+│   └── webserver_aspnet/   # 中间服务端 · 运行时：ASP.NET Core（规划中）
 │   └── README.md       # 项目说明文档
 ```
+
+> **中间服务端支持多套运行时**，同一份 118 条路由契约，可按服务器环境任选其一部署，
+> 前端与固件只需切换 API 基地址。详见 [docs/BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md)。
+>
+> **命名约定**：后端实现统一为 `webserver_<运行时>/`，如 `webserver_php`、
+> `webserver_worker`、`webserver_aspnet`。新增一种语言或平台实现时沿用这个前缀，
+> 契约校验脚本会自动识别，无需改动其他部分。
+
+> **仿真验证**：固件可在 Wokwi 仿真器中运行，支持无头 CLI（CI 用）与
+> VS Code 插件（可视化）两种方式。详见
+> [docs/SIMULATOR_STRATEGY.md](docs/SIMULATOR_STRATEGY.md) 与
+> [docs/WOKWI_VSCODE_SETUP.md](docs/WOKWI_VSCODE_SETUP.md)。
 
 ## 快速开始
 
@@ -274,12 +342,63 @@ InkClock/
    - WiFiManager
    - NTPClient
 
-### 2. PlatformIO
+### 2. PlatformIO（推荐）
 
-1. 安装Visual Studio Code
-2. 安装PlatformIO插件
-3. 打开项目文件夹
-4. PlatformIO会自动安装依赖库
+**图形界面**：安装 VS Code 与 PlatformIO 插件，打开 `code/` 目录即可。
+
+**命令行**（无需 VS Code，适合 CI）：
+
+```bash
+cd code
+
+# 编译（三个目标平台）
+python -m platformio run -e esp32-wroom-32   # ESP32 DevKit，主力目标
+python -m platformio run -e esp32-c3-devkitc-02
+python -m platformio run -e nodemcuv2        # ESP8266，RAM 紧张
+
+# 仿真专用环境（额外打开启动埋点）
+python -m platformio run -e esp32-wokwi
+```
+
+> Windows 上建议用 `python -m platformio` 而非直接 `platformio`，可规避部分
+> 应用控制策略（Device Guard）对可执行文件的拦截。
+
+**主要依赖版本**（见 `code/platformio.ini`）：
+
+| 库 | 版本 | 用途 |
+|----|------|------|
+| `zinggjm/GxEPD2` | ^1.6.7 | 墨水屏驱动 |
+| `bodmer/TFT_eSPI` | ^2.5.43 | TFT 驱动 |
+| `adafruit/Adafruit GFX Library` | ^1.12.4 | 图形基类 |
+| `bblanchon/ArduinoJson` | ^7.4.2 | JSON 解析 |
+| `bitbank2/PNGdec` | ^1.1.0 | PNG 解码 |
+| `bitbank2/JPEGDEC` | ^1.0.2 | JPEG 解码 |
+
+**分区表**：`code/partitions_inkclock.csv` 定义了 1.375MB 的 SPIFFS 分区，
+必须在各 env 中通过 `board_build.partitions` 显式引用。使用默认分区表会导致
+`SPIFFS.begin()` 返回 `ESP_ERR_NOT_FOUND (-10025)`，配置无法持久化。
+
+### 3. 一条命令跑全套检查
+
+```bash
+cd code
+scripts\verify.cmd
+```
+
+分六个阶段执行：逻辑自测 → 编译 → PHP 语法 → 后端冒烟 → 前端 JS → 仿真启动断言。
+
+### 4. Wokwi 仿真
+
+无需真实硬件即可运行固件并在浏览器中看到界面与串口输出：
+
+```bash
+scripts\sim_live.cmd          # 启动可视化仿真
+scripts\run_sim.cmd           # 串口模式
+scripts\run_sim.cmd shot      # 跑一次并截图
+```
+
+仿真需要 `WOKWI_CLI_TOKEN` 环境变量（个人凭据，不写入仓库）。
+详见 [docs/SIMULATION.md](docs/SIMULATION.md)。
 
 ## 故障排除
 

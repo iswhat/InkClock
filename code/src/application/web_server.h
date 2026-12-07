@@ -130,18 +130,18 @@ public:
   String getIPAddress();
   String generateQRCodeURL();
   void parseCommandAndParam(String& command, String& param);
+  bool isValidEmail(const String& email);
+  // 生成设备唯一的随机初始密码，首次启动时调用
+  void ensureInitialCredentials();
+  // 计算密码摘要（加盐 SHA-256，避免明文落盘）
+  String hashPassword(const String& password, const String& salt);
   
   // WiFi配置相关方法
   void handleWiFiConfig();
   void handleUpdateWiFiConfig();
   void handleWiFiStatus();
   
-  // 用户管理相关方法
-  void handleUserManagement();
-  void handleAddUser();
-  void handleUpdateUser();
-  void handleDeleteUser();
-  void handleUserListApi();
+  // 用户管理相关方法（声明见类顶部，此处不再重复）
   void handleForgotPassword();
   
   // 固件更新相关方法

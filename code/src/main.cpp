@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file main.cpp
  * @brief 家用网络智能墨水屏万年历主程序
  * @author iswhat
@@ -23,7 +23,14 @@
 #include "coresystem/dependency_injection.h"
 #include "application/display_manager.h"
 #include "drivers/peripherals/display_driver.h"
-#include "drivers/peripherals/eink_driver.h"
+// 两个显示驱动按 DISPLAY_TYPE 二选一编译（见 platformio.ini 的 build_src_filter）。
+// eink_display 是墨水屏真机路径，tft_display 是仿真可见路径。
+#ifdef USE_EINK_DISPLAY
+  #include "drivers/peripherals/eink_display.h"
+#endif
+#ifdef USE_TFT_DISPLAY
+  #include "drivers/peripherals/tft_display.h"
+#endif
 #include "application/wifi_manager.h"
 #include "application/time_manager.h"
 #include "application/weather_manager.h"
@@ -76,52 +83,6 @@
 #include "drivers/peripherals/sgp30_driver.h"
 #include "drivers/peripherals/ir_flame_driver.h"
 
-// 条件包含可选模块 - 可通过修改这些宏来启用或禁用相应功能
-// 音频功能 - 用于音频录制和播放
-#define ENABLE_AUDIO false      
-
-// 蓝牙功能 - 用于首次WiFi配置和蓝牙通信
-#define ENABLE_BLUETOOTH false   
-
-// 摄像头功能 - 用于图像识别和监控
-#define ENABLE_CAMERA false     
-
-// 股票功能 - 用于获取和显示股票数据
-#define ENABLE_STOCK false       
-
-// 消息功能 - 用于接收和显示消息
-#define ENABLE_MESSAGE false     
-
-// 字体功能 - 用于字体管理和选择
-#define ENABLE_FONT false        
-
-// 插件功能 - 用于扩展功能
-#define ENABLE_PLUGIN false      
-
-// Web客户端功能 - 用于与Web服务器通信
-#define ENABLE_WEBCLIENT false   
-
-// 场景管理功能 - 用于场景模式管理
-#define ENABLE_SCENE false       
-
-// IPv6功能 - 用于IPv6网络支持
-#define ENABLE_IPV6 false       
-
-// 固件更新功能 - 用于OTA更新
-#define ENABLE_FIRMWARE true    
-
-// 触摸功能 - 用于触摸屏幕支持
-#define ENABLE_TOUCH false      
-
-// TF卡功能 - 用于存储音频、图片、视频
-#define ENABLE_TF_CARD false     
-
-// TF卡管理功能 - 用于管理TF卡内容
-#define ENABLE_TF_CARD_MANAGEMENT false 
-
-// 报警显示功能 - 用于显示报警信息和闪烁效果
-#define ENABLE_ALARM_DISPLAY false
-
 #if ENABLE_AUDIO
   #include "audio_manager.h"
 #endif
@@ -158,6 +119,12 @@
   #include "coresystem/font_manager.h"
 #endif
 
+#if ENABLE_TF_CARD
+  #include "coresystem/tf_card_manager.h"
+#endif
+
+#include "coresystem/module_wrappers.h"
+
 #if ENABLE_IPV6
   #include "ipv6_server.h"
 #endif
@@ -182,7 +149,14 @@ std::unique_ptr<ModuleRegistry> moduleRegistry;
 template <typename T>
 T* getModule() {
   if (!moduleRegistry) {
-    Serial.println("Error: moduleRegistry is null!");
+    // 只在首次报错，避免在 loop() 中逐帧刷屏。
+    // 实际运行中曾因此产生上万行 "moduleRegistry is null!" 日志，
+    // 严重拖慢串口输出并掩盖真正问题。
+    static bool reported = false;
+    if (!reported) {
+      reported = true;
+      Serial.println("Error: moduleRegistry is null! (further occurrences suppressed)");
+    }
     return nullptr;
   }
   return moduleRegistry->getModule<T>();
@@ -224,37 +198,7 @@ T* getModule() {
 #endif
 
 #if ENABLE_SCENE
-  class SceneModuleWrapper : public IModule {
-  public:
-    SceneModuleWrapper() : sceneManager() {}
-    
-    void init() override {
-      sceneManager.init();
-    }
-    
-    void loop() override {
-      sceneManager.loop();
-    }
-    
-    String getName() const override {
-      return "SceneManager";
-    }
-    
-    ModuleType getModuleType() const override {
-      return MODULE_TYPE_SCENE;
-    }
-    
-    bool shouldRun() const override {
-      return true;
-    }
-    
-    SceneManager& getSceneManager() {
-      return sceneManager;
-    }
-    
-  private:
-    SceneManager sceneManager;
-  };
+  // SceneModuleWrapper 定义在 coresystem/module_wrappers.h
 #endif
 
 #if ENABLE_BLUETOOTH
@@ -326,71 +270,11 @@ T* getModule() {
 #endif
 
 #if ENABLE_STOCK
-  class StockModuleWrapper : public IModule {
-  public:
-    StockModuleWrapper() : stockManager() {}
-    
-    void init() override {
-      stockManager.init();
-    }
-    
-    void loop() override {
-      stockManager.loop();
-    }
-    
-    String getName() const override {
-      return "StockManager";
-    }
-    
-    ModuleType getModuleType() const override {
-      return MODULE_TYPE_STOCK;
-    }
-    
-    bool shouldRun() const override {
-      return true;
-    }
-    
-    StockManager& getStockManager() {
-      return stockManager;
-    }
-    
-  private:
-    StockManager stockManager;
-  };
+  // StockModuleWrapper 定义在 coresystem/module_wrappers.h
 #endif
 
 #if ENABLE_MESSAGE
-  class MessageModuleWrapper : public IModule {
-  public:
-    MessageModuleWrapper() : messageManager() {}
-    
-    void init() override {
-      messageManager.init();
-    }
-    
-    void loop() override {
-      messageManager.loop();
-    }
-    
-    String getName() const override {
-      return "MessageManager";
-    }
-    
-    ModuleType getModuleType() const override {
-      return MODULE_TYPE_MESSAGE;
-    }
-    
-    bool shouldRun() const override {
-      return true;
-    }
-    
-    MessageManager& getMessageManager() {
-      return messageManager;
-    }
-    
-  private:
-    MessageManager messageManager;
-  };
+  // MessageModuleWrapper 定义在 coresystem/module_wrappers.h
 #endif
 
 #if ENABLE_PLUGIN
@@ -972,7 +856,10 @@ void initSystem() {
   Serial.println("===== 家用网络智能墨水屏万年历 =====");
 
   // Security: Initialize moduleRegistry before use to prevent null pointer access
-  moduleRegistry = std::unique_ptr<ModuleRegistry>(ModuleRegistry::getInstance());
+  // 正常路径下 setup() 已提前创建，此处只在安全模式等路径下兜底。
+  if (!moduleRegistry) {
+    moduleRegistry = std::unique_ptr<ModuleRegistry>(ModuleRegistry::getInstance());
+  }
   if (moduleRegistry) {
     Serial.println("ModuleRegistry initialized");
   } else {
@@ -1086,8 +973,16 @@ void initSystem() {
 void registerHardwareDrivers() {
   Serial.println("注册硬件驱动...");
   
-  // 注册墨水屏驱动
-  registerDisplayDriver<EinkDriver>();
+  // 注册显示驱动：DISPLAY_TYPE 决定编译进来的是哪一个
+  #ifdef USE_EINK_DISPLAY
+    Serial.println("显示驱动: 墨水屏 (GxEPD2)");
+    registerDisplayDriver<EinkDisplay>();
+  #elif defined(USE_TFT_DISPLAY)
+    Serial.println("显示驱动: TFT (ILI9341)");
+    registerDisplayDriver<TftDisplay>();
+  #else
+    Serial.println("警告: 未启用任何显示驱动");
+  #endif
   
   // 注册所有传感器驱动到驱动注册表
   Serial.println("注册传感器驱动...");
@@ -1410,7 +1305,6 @@ void initLocalModules() {
   #endif
   
   #if ENABLE_TF_CARD
-    #include "coresystem/tf_card_manager.h"
     initTFCard(SD_CS);          // TF卡初始化
     Serial.println("TF卡初始化完成");
   #endif
@@ -1545,9 +1439,50 @@ void updateInitialData() {
 }
 
 void setup() {
+  // 串口必须最先初始化。
+  // 原实现只在 initSystem() 里调用 Serial.begin()，而 initSystem() 仅在
+  // 核心系统初始化失败时才执行 —— 正常启动路径下 CoreSystem 构造与 init()
+  // 期间的所有日志全部落空，串口全程静默，极易被误判为"固件卡死"。
+  Serial.begin(115200);
+  delay(500);
+
+#if defined(INKCLOCK_BOOT_LOG)
+  Serial.println();
+  Serial.println("[BOOT] setup() entered");
+#endif
+
   // 初始化核心系统（底层操作系统）
   CoreSystem* coreSystem = CoreSystem::getInstance();
-  if (!coreSystem->init()) {
+#if defined(INKCLOCK_BOOT_LOG)
+  Serial.println("[BOOT] CoreSystem instance created");
+#endif
+
+  // 模块注册表必须在任何 getModule<T>() 调用之前就绪。
+  // 原实现只在核心系统初始化失败的安全模式里才创建 moduleRegistry，
+  // 导致正常启动路径下 moduleRegistry 始终为空，loop() 中所有
+  // getModule<T>() 全部返回 nullptr —— 设备能跑但没有任何功能模块生效。
+  if (!moduleRegistry) {
+    moduleRegistry = std::unique_ptr<ModuleRegistry>(ModuleRegistry::getInstance());
+  }
+#if defined(INKCLOCK_BOOT_LOG)
+  Serial.printf("[BOOT] moduleRegistry ready: %d\n", moduleRegistry ? 1 : 0);
+#endif
+
+  // 驱动注册必须早于 coreSystem->init()。
+  // coreSystem->init() 内部会调用 driverRegistry->scanDevices()，
+  // 而原实现只在"核心系统初始化失败"的安全模式分支里注册驱动，
+  // 正常启动路径下注册表恒为空 —— scanDevices() 恒报 Found 0 devices，
+  // 墨水屏与所有传感器均不会被探测到，设备能跑但没有任何硬件功能。
+  registerHardwareDrivers();
+
+#if defined(INKCLOCK_BOOT_LOG)
+  Serial.println("[BOOT] calling coreSystem->init()");
+#endif
+  bool coreOk = coreSystem->init();
+#if defined(INKCLOCK_BOOT_LOG)
+  Serial.printf("[BOOT] coreSystem->init() returned %d\n", (int)coreOk);
+#endif
+  if (!coreOk) {
     Serial.println("核心系统初始化失败，进入安全模式");
     // 安全模式下只初始化必要功能
     initSystem();
@@ -1562,6 +1497,11 @@ void setup() {
   initNetworkModules();
   initNetworkDependentModules();
   updateInitialData();
+
+  // 显示系统依赖已注册的显示驱动，必须在 registerHardwareDrivers() 之后。
+  // 原实现仅在安全模式分支调用，正常路径下显示驱动创建后无人接管，
+  // 墨水屏始终停留在出厂白屏。
+  initDisplaySystem();
   
   // 打印初始化完成信息
   Serial.println("===== 初始化完成 =====");

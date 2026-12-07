@@ -14,6 +14,10 @@
 // 包含农历管理器头文件
 #include "lunar_manager.h"
 
+#include <memory>
+
+class LayoutManager;
+
 // 显示刷新时间常量定义（如果 config.h 中未定义）
 #ifndef WEATHER_UPDATE_INTERVAL
 #define WEATHER_UPDATE_INTERVAL      7200000UL  // 天气更新间隔：2 小时
@@ -313,6 +317,7 @@ private:
   // 布局配置
   LayoutConfig currentLayout;
   LayoutMode layoutMode;
+  std::unique_ptr<LayoutManager> layoutManager;
   
   // 局部刷新优化参数
   int lastMessageCount;
@@ -410,7 +415,7 @@ private:
   void drawDigitalClock(int x, int y, String time, String date);
   
   // 绘制时钟（模拟模式）
-  void drawAnalogClock(int x, int y, int hour, int minute, int second, int millisecond = 0);
+  void drawAnalogClock(int x, int y, int hour, int minute, int second, int millisecond = 0, int radius = 0);
   
   // 绘制时钟（文字模式）
   void drawTextClock(int x, int y, int hour, int minute, int second);

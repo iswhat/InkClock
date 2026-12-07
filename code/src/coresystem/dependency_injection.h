@@ -27,7 +27,7 @@ class PluginManager;
 class BluetoothManager;
 class ErrorHandlingManager;
 class ConfigManager;
-class NetworkManager;
+class CoreNetworkManager;
 class FirmwareManager;
 
 // 依赖注入容器类
@@ -38,7 +38,7 @@ public:
   // 注册实例
   template<typename T>
   void registerInstance(T* instance, const String& key) {
-    instances[key] = {reinterpret_cast<void*>(instance), [](void* p) { delete static_cast<T*>(p); }};
+    instances[key] = {reinterpret_cast<void*>(instance), [](void*) {}};
   }
   
   // 注册工厂函数
@@ -61,7 +61,9 @@ public:
     if (factories.find(key) != factories.end()) {
       auto result = factories[key]();
       if (result) {
-        instances[key] = {result, [](void* p) { delete static_cast<T*>(p); }};
+        // 容器的实例均为外部托管的单例，销毁由各自模块负责，
+        // 此处不 delete，避免要求析构函数为 public。
+        instances[key] = {result, [](void*) {}};
       }
       return reinterpret_cast<T*>(result);
     }
@@ -84,7 +86,7 @@ public:
   PluginManager* getPluginManager();
   ErrorHandlingManager* getErrorHandlingManager();
   ConfigManager* getConfigManager();
-  NetworkManager* getNetworkManager();
+  CoreNetworkManager* getNetworkManager();
   FirmwareManager* getFirmwareManager();
   
   // 初始化所有管理器

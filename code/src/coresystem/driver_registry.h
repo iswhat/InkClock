@@ -150,7 +150,18 @@ private:
     lastScanTime = 0;
     eventBus = EventBus::getInstance();
     #if PLATFORM_ESP32
-    registryMutex = xSemaphoreCreateMutex();
+    // 必须使用【递归】互斥量。
+    //
+    // 注册表存在明确的重入调用链：
+    //   enableCompatibleModules()  持锁遍历 -> enableDriver()          再次取同一把锁
+    //   disableIncompatibleModules() 持锁遍历 -> disableDriver()/updateDeviceStatus()
+    //
+    // xSemaphoreCreateMutex() 是非递归的，同一任务重复 xSemaphoreTake 会永久阻塞
+    // （FreeRTOS 不检测这种自死锁）。实测表现为日志停在
+    // "Enabling compatible modules..." 后不再输出，整机启动卡死。
+    //
+    // 改用递归互斥量后，本文件所有 Take/Give 必须同步换成 Recursive 版本。
+    registryMutex = xSemaphoreCreateRecursiveMutex();
     #endif
   }
   
@@ -158,7 +169,7 @@ private:
   void updateDriverStatus(const String& driverName, DriverStatus status) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -174,7 +185,7 @@ private:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
   }
@@ -183,7 +194,7 @@ private:
   void updateDeviceStatus(const String& deviceId, DeviceStatus status) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -199,7 +210,7 @@ private:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
   }
@@ -264,7 +275,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -273,7 +284,7 @@ public:
       Serial.printf("Error: Sensor driver already registered: %s\n", driverName.c_str());
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return false;
@@ -308,7 +319,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -324,7 +335,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -333,7 +344,7 @@ public:
       Serial.printf("Error: Display driver already registered: %s\n", driverName.c_str());
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return false;
@@ -368,7 +379,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -384,7 +395,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -393,7 +404,7 @@ public:
       Serial.printf("Error: Audio driver already registered: %s\n", driverName.c_str());
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return false;
@@ -428,7 +439,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -439,7 +450,7 @@ public:
   bool unregisterDriver(const String& driverName) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -463,7 +474,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -489,7 +500,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -515,7 +526,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -525,7 +536,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return false;
@@ -536,7 +547,7 @@ public:
     std::vector<ISensorDriver*> drivers;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : sensorDrivers) {
@@ -544,7 +555,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return drivers;
@@ -555,7 +566,7 @@ public:
     std::vector<IDisplayDriver*> drivers;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : displayDrivers) {
@@ -563,7 +574,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return drivers;
@@ -574,7 +585,7 @@ public:
     std::vector<AudioDriver*> drivers;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : audioDrivers) {
@@ -582,7 +593,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return drivers;
@@ -592,7 +603,7 @@ public:
   ISensorDriver* getSensorDriver(SensorType type) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : sensorDrivers) {
@@ -600,7 +611,7 @@ public:
         ISensorDriver* driver = pair.second;
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreGive(registryMutex);
+          xSemaphoreGiveRecursive(registryMutex);
         }
         #endif
         return driver;
@@ -608,7 +619,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return nullptr;
@@ -618,7 +629,7 @@ public:
   ISensorDriver* getSensorDriverByName(const String& name) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     auto it = sensorDrivers.find(name);
@@ -626,14 +637,14 @@ public:
       ISensorDriver* driver = it->second;
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return driver;
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return nullptr;
@@ -643,7 +654,7 @@ public:
   IDisplayDriver* getDisplayDriver(DisplayCategory type) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : displayDrivers) {
@@ -651,7 +662,7 @@ public:
         IDisplayDriver* driver = pair.second;
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreGive(registryMutex);
+          xSemaphoreGiveRecursive(registryMutex);
         }
         #endif
         return driver;
@@ -659,7 +670,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return nullptr;
@@ -669,7 +680,7 @@ public:
   ISensorDriver* autoDetectSensorDriver() {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -680,7 +691,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -709,13 +720,13 @@ public:
           
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreTake(registryMutex, portMAX_DELAY);
+            xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
           }
           #endif
           deviceInfos[deviceId] = deviceInfo;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           
@@ -738,14 +749,14 @@ public:
   IDisplayDriver* autoDetectDisplayDriver() {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
     if (displayDrivers.empty()) {
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       Serial.println("No display drivers registered");
@@ -759,7 +770,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -780,13 +791,13 @@ public:
           
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreTake(registryMutex, portMAX_DELAY);
+            xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
           }
           #endif
           deviceInfos[deviceId] = deviceInfo;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           
@@ -810,14 +821,14 @@ public:
   AudioDriver* autoDetectAudioDriver() {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
     if (audioDrivers.empty()) {
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       Serial.println("No audio drivers registered");
@@ -831,7 +842,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -852,13 +863,13 @@ public:
           
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreTake(registryMutex, portMAX_DELAY);
+            xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
           }
           #endif
           deviceInfos[deviceId] = deviceInfo;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           
@@ -882,7 +893,7 @@ public:
   bool enableDriver(const String& driverName) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -900,7 +911,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -908,7 +919,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return false;
@@ -918,7 +929,7 @@ public:
   bool disableDriver(const String& driverName) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -935,7 +946,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -943,7 +954,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return false;
@@ -954,7 +965,7 @@ public:
     std::vector<DriverInfo> infos;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : driverInfos) {
@@ -962,7 +973,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return infos;
@@ -973,7 +984,7 @@ public:
     std::vector<DeviceInfo> infos;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (const auto& pair : deviceInfos) {
@@ -981,7 +992,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return infos;
@@ -991,7 +1002,7 @@ public:
   DeviceInfo* getDeviceInfo(const String& deviceId) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     auto it = deviceInfos.find(deviceId);
@@ -999,14 +1010,14 @@ public:
       DeviceInfo* info = &(it->second);
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return info;
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return nullptr;
@@ -1016,7 +1027,7 @@ public:
   bool setDeviceProperty(const String& deviceId, const String& propertyName, const String& propertyValue) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -1027,7 +1038,7 @@ public:
       
       #if PLATFORM_ESP32
       if (registryMutex) {
-        xSemaphoreGive(registryMutex);
+        xSemaphoreGiveRecursive(registryMutex);
       }
       #endif
       return true;
@@ -1035,7 +1046,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return false;
@@ -1045,7 +1056,7 @@ public:
   String getDeviceProperty(const String& deviceId, const String& propertyName) {
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -1056,7 +1067,7 @@ public:
         String value = propIt->second;
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreGive(registryMutex);
+          xSemaphoreGiveRecursive(registryMutex);
         }
         #endif
         return value;
@@ -1065,7 +1076,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     return "";
@@ -1083,7 +1094,7 @@ public:
     // 标记所有设备为断开连接
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& pair : deviceInfos) {
@@ -1110,7 +1121,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -1138,7 +1149,7 @@ public:
         
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreTake(registryMutex, portMAX_DELAY);
+          xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
         }
         #endif
         auto it = deviceInfos.find(deviceId);
@@ -1151,7 +1162,7 @@ public:
           DeviceInfo tempDeviceInfo = it->second;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(tempDeviceInfo);
@@ -1165,7 +1176,7 @@ public:
           // 发布设备发现和连接事件
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(deviceInfo);
@@ -1193,7 +1204,7 @@ public:
         
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreTake(registryMutex, portMAX_DELAY);
+          xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
         }
         #endif
         auto it = deviceInfos.find(deviceId);
@@ -1206,7 +1217,7 @@ public:
           DeviceInfo tempDeviceInfo = it->second;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(tempDeviceInfo);
@@ -1220,7 +1231,7 @@ public:
           // 发布设备发现和连接事件
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(deviceInfo);
@@ -1247,7 +1258,7 @@ public:
         
         #if PLATFORM_ESP32
         if (registryMutex) {
-          xSemaphoreTake(registryMutex, portMAX_DELAY);
+          xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
         }
         #endif
         auto it = deviceInfos.find(deviceId);
@@ -1260,7 +1271,7 @@ public:
           DeviceInfo tempDeviceInfo = it->second;
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(tempDeviceInfo);
@@ -1274,7 +1285,7 @@ public:
           // 发布设备发现和连接事件
           #if PLATFORM_ESP32
           if (registryMutex) {
-            xSemaphoreGive(registryMutex);
+            xSemaphoreGiveRecursive(registryMutex);
           }
           #endif
           publishDeviceDiscovered(deviceInfo);
@@ -1291,9 +1302,9 @@ public:
     size_t deviceCount = 0;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
       deviceCount = deviceInfos.size();
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #else
     deviceCount = deviceInfos.size();
@@ -1321,8 +1332,15 @@ public:
   
   // 循环处理，用于定期扫描设备
   void loop() {
-    // 定期扫描设备
+    // 定期扫描设备。
+    //
+    // lastScanTime 必须在【进入扫描之前】打点，不能用扫描结束时的时间。
+    // 原实现只在 scanDevices() 末尾赋值 lastScanTime = millis()：
+    // 单轮扫描（含全部驱动 init）一旦耗时接近或超过 scanInterval，
+    // 结束时的时间差会立刻再次超过间隔，下一轮 loop() 马上又全量扫描，
+    // 形成"扫描—初始化—再扫描"的连续空转，把主循环占满。
     if (scanningEnabled && (millis() - lastScanTime > scanInterval)) {
+      lastScanTime = millis();
       scanDevices();
     }
   }
@@ -1337,7 +1355,7 @@ public:
     std::map<String, bool> currentDevices;
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& device : deviceInfos) {
@@ -1345,7 +1363,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -1355,7 +1373,7 @@ public:
     // 检测新增设备
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& info : driverInfos) {
@@ -1388,7 +1406,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -1429,7 +1447,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -1472,7 +1490,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -1485,7 +1503,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     
@@ -1507,7 +1525,7 @@ public:
     
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     
@@ -1574,7 +1592,7 @@ public:
     // 启用所有状态为READY的驱动
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& info : driverInfos) {
@@ -1584,7 +1602,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
   }
@@ -1596,7 +1614,7 @@ public:
     // 禁用所有状态为ERROR的驱动
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& info : driverInfos) {
@@ -1621,7 +1639,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
   }
@@ -1636,7 +1654,7 @@ public:
     Serial.println("Driver Status:");
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreTake(registryMutex, portMAX_DELAY);
+      xSemaphoreTakeRecursive(registryMutex, portMAX_DELAY);
     }
     #endif
     for (auto& info : driverInfos) {
@@ -1688,7 +1706,7 @@ public:
     }
     #if PLATFORM_ESP32
     if (registryMutex) {
-      xSemaphoreGive(registryMutex);
+      xSemaphoreGiveRecursive(registryMutex);
     }
     #endif
     

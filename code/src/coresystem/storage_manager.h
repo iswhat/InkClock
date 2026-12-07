@@ -208,11 +208,10 @@ private:
   // 最后清理时间
   unsigned long lastCleanupTime;
   
-#if PLATFORM_ESP32
-  // 线程安全互斥锁
+  // 线程安全互斥锁（ESP8266 无 FreeRTOS 信号量，退化为自旋标志）
+#if defined(ESP32)
   SemaphoreHandle_t storageMutex;
-#elif PLATFORM_ESP8266
-  // ESP8266 使用简单的标志位保护
+#elif defined(ESP8266)
   volatile bool storageLocked;
 #endif
   

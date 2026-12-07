@@ -1,0 +1,1190 @@
+{
+  "db_file": "E:\\QwenPaw Documents\\InkClock\\webserver\\db\\inkclock.db",
+  "db_size": 274432,
+  "tables": {
+    "device_group_devices": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "group_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "added_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "sqlite_autoindex_device_group_devices_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "device_groups": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "device_plugins": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "plugin_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_device_plugins_plugin_user",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_device_plugins_device_user",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_device_plugins_status",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_device_plugins_user_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_device_plugins_plugin_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_device_plugins_device_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_device_plugins_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "device_tag_relations": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "tag_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "sqlite_autoindex_device_tag_relations_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "device_tags": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "color",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "devices": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "nickname",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "model",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "firmware_version",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "battery_level",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "connection_status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "last_active",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "ip_address",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "ipv6_address",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "mac_address",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_devices_model",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_devices_created_at",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_devices_connection_status",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_devices_last_active",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_devices_device_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_devices_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 1
+    },
+    "firmware": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "version",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "filename",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "size",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "md5",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "release_date",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "sqlite_autoindex_firmware_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "firmware_push_logs": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "task_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "completed_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "firmware_push_tasks": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "firmware_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "total_devices",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "completed_devices",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "failed_devices",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "completed_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "firmware_versions": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "version",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_model",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "file_path",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "release_notes",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "is_active",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "is_forced",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "published_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_firmware_versions_created_at",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_firmware_versions_is_active",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_firmware_versions_device_model",
+          "unique": false,
+          "origin": "c"
+        }
+      ],
+      "row_count": 0
+    },
+    "message_templates": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "variables",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "messages": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "sender",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "is_read",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "scheduled_time",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_messages_device_id_is_read",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_messages_device_id_created_at",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_messages_created_at",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_messages_is_read",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_messages_device_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_messages_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "notifications": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "is_read",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "plugins": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "author",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "version",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "refresh_interval",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "settings_url",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "approved_by",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "approved_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "approval_status",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_plugins_approval_status",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_plugins_created_by",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_plugins_status",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_plugins_type",
+          "unique": false,
+          "origin": "c"
+        }
+      ],
+      "row_count": 3
+    },
+    "system_logs": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "log_level",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "message",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "context",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "row_count": 0
+    },
+    "user_devices": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "nickname",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_devices_user_device",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_user_devices_device_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_user_devices_user_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_user_devices_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 2
+    },
+    "user_settings": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "user_id",
+          "type": "INTEGER",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "setting_key",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "setting_value",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_settings_user_id",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_user_settings_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 0
+    },
+    "users": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 1
+        },
+        {
+          "name": "username",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "email",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "password_hash",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "api_key",
+          "type": "TEXT",
+          "notnull": 1,
+          "pk": 0
+        },
+        {
+          "name": "api_key_created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "api_key_expires_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "api_key_ip_whitelist",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "last_login",
+          "type": "DATETIME",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "is_admin",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "two_factor_enabled",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "two_factor_secret",
+          "type": "TEXT",
+          "notnull": 0,
+          "pk": 0
+        },
+        {
+          "name": "must_change_password",
+          "type": "INTEGER",
+          "notnull": 0,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_users_api_key_expires",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_users_status",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_users_username",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_users_email",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "idx_users_api_key",
+          "unique": false,
+          "origin": "c"
+        },
+        {
+          "name": "sqlite_autoindex_users_3",
+          "unique": true,
+          "origin": "u"
+        },
+        {
+          "name": "sqlite_autoindex_users_2",
+          "unique": true,
+          "origin": "u"
+        },
+        {
+          "name": "sqlite_autoindex_users_1",
+          "unique": true,
+          "origin": "u"
+        }
+      ],
+      "row_count": 2
+    }
+  },
+  "journal_mode": "wal",
+  "integrity": "ok",
+  "fk_check_violations": [],
+  "declared_in_source": [
+    "device_group_devices",
+    "device_groups",
+    "device_plugins",
+    "device_tag_relations",
+    "device_tags",
+    "devices",
+    "firmware_push_logs",
+    "firmware_push_tasks",
+    "firmware_versions",
+    "message_templates",
+    "messages",
+    "notifications",
+    "plugins",
+    "system_logs",
+    "user_devices",
+    "user_settings",
+    "users"
+  ],
+  "missing_from_db": [],
+  "extra_in_db": [
+    "firmware"
+  ],
+  "user_settings_present": true,
+  "user_settings_columns": [
+    "id",
+    "user_id",
+    "setting_key",
+    "setting_value",
+    "updated_at"
+  ]
+}

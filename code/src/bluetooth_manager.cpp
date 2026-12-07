@@ -10,7 +10,7 @@ public:
     WiFiManager& getWiFiManager();
 };
 
-#if PLATFORM_ESP32
+#if PLATFORM_ESP32 && ENABLE_BLUETOOTH
 
 // 定义BLE服务和特征UUID
 const char* BluetoothManager::SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";

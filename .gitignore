@@ -1,0 +1,77 @@
+# ---- PlatformIO 构建产物（可完全重新生成，不应入库）----
+code/.pio/
+.pio/
+
+# ---- Python / Node 依赖 ----
+**/node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ---- Cloudflare Wrangler 本地状态 ----
+webserver_worker/.wrangler/
+webserver_worker/dev.*.log
+webserver_worker/.dev*.log
+webserver_worker/_r.json
+
+# ---- 本地工具链二进制（体积大、可自行安装，不入库）----
+tools/node/
+tools/php/
+tools/wokwi/
+
+# ---- 编译日志 ----
+*.log
+code/p_*.log
+
+# ---- 临时脚本与中间文件 ----
+temp/
+*.tmp
+*.dblite
+
+# ---- 编辑器 / 操作系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 安全：本地环境变量与密钥，绝不入库 ----
+.env
+.env.local
+*.pem
+*.key
+
+# ---- PHP 后台本地数据 ----
+webserver_php/database/*.sqlite
+webserver_php/database/*.db
+webserver_php/logs/*.log
+webserver_php/logs/
+webserver_php/.env
+
+# ---- SQLite 数据库：全部不入库（含生产数据）----
+webserver_php/db/
+webserver_php/data/
+*.sqlite
+*.sqlite3
+*.db
+
+# ---- 运行时缓存与状态 ----
+webserver_php/storage/
+webserver_php/cache/
+.codebuddy/
+
+# ---- 临时/备份文件 ----
+*.orig
+*.orig_*
+*.bak
+*.bak_*
+*.disabled
+
+# ---- 构建输出 ----
+*.bin
+*.elf
+*.map
+!webserver_php/public/**/*.bin
+
+# ---- 期间文件 ----
+temp_enable.txt

@@ -1,7 +1,7 @@
 #ifndef STATUS_DRAWER_H
 #define STATUS_DRAWER_H
 
-#include "display_driver.h"
+#include "../../../drivers/peripherals/display_driver.h"
 #include <Arduino.h>
 
 class StatusDrawer {

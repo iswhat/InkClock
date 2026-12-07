@@ -2,7 +2,7 @@
 #include <iostream>
 #include <map>
 
-struct NetworkManager::Impl {
+struct CoreNetworkManager::Impl {
     bool connected = false;
     std::string ipAddress = "127.0.0.1";
     bool httpServerRunning = false;
@@ -15,7 +15,7 @@ struct NetworkManager::Impl {
     
     bool initialize() {
         connected = true;
-        std::cout << "NetworkManager initialized" << std::endl;
+        std::cout << "CoreNetworkManager initialized" << std::endl;
         std::cout << "IP Address: " << ipAddress << std::endl;
         return true;
     }
@@ -28,7 +28,7 @@ struct NetworkManager::Impl {
         stopHTTPServer();
         stopWebSocketServer();
         connected = false;
-        std::cout << "NetworkManager shutdown" << std::endl;
+        std::cout << "CoreNetworkManager shutdown" << std::endl;
     }
     
     bool startHTTPServer(int port) {
@@ -69,76 +69,76 @@ struct NetworkManager::Impl {
     }
     
     bool sendMessage(const std::string& message) {
-        std::cout << "NetworkManager: Sending message: " << message << std::endl;
+        std::cout << "CoreNetworkManager: Sending message: " << message << std::endl;
         return true;
     }
     
     bool sendWebSocketMessage(const std::string& message) {
-        std::cout << "NetworkManager: Sending WebSocket message: " << message << std::endl;
+        std::cout << "CoreNetworkManager: Sending WebSocket message: " << message << std::endl;
         return true;
     }
 };
 
-NetworkManager::NetworkManager() : impl(new Impl()) {
+CoreNetworkManager::CoreNetworkManager() : impl(new Impl()) {
 }
 
-NetworkManager::~NetworkManager() {
+CoreNetworkManager::~CoreNetworkManager() {
     delete impl;
 }
 
-NetworkManager& NetworkManager::getInstance() {
-    static NetworkManager instance;
+CoreNetworkManager& CoreNetworkManager::getInstance() {
+    static CoreNetworkManager instance;
     return instance;
 }
 
-bool NetworkManager::initialize() {
+bool CoreNetworkManager::initialize() {
     return impl->initialize();
 }
 
-void NetworkManager::update() {
+void CoreNetworkManager::update() {
     impl->update();
 }
 
-void NetworkManager::shutdown() {
+void CoreNetworkManager::shutdown() {
     impl->shutdown();
 }
 
-bool NetworkManager::isConnected() const {
+bool CoreNetworkManager::isConnected() const {
     return impl->connected;
 }
 
-std::string NetworkManager::getIPAddress() const {
+std::string CoreNetworkManager::getIPAddress() const {
     return impl->ipAddress;
 }
 
-bool NetworkManager::startHTTPServer(int port) {
+bool CoreNetworkManager::startHTTPServer(int port) {
     return impl->startHTTPServer(port);
 }
 
-bool NetworkManager::stopHTTPServer() {
+bool CoreNetworkManager::stopHTTPServer() {
     return impl->stopHTTPServer();
 }
 
-bool NetworkManager::startWebSocketServer(int port) {
+bool CoreNetworkManager::startWebSocketServer(int port) {
     return impl->startWebSocketServer(port);
 }
 
-bool NetworkManager::stopWebSocketServer() {
+bool CoreNetworkManager::stopWebSocketServer() {
     return impl->stopWebSocketServer();
 }
 
-bool NetworkManager::registerAPI(const std::string& path, APIFunc handler) {
+bool CoreNetworkManager::registerAPI(const std::string& path, APIFunc handler) {
     return impl->registerAPI(path, handler);
 }
 
-void NetworkManager::setEventCallback(EventCallback callback) {
+void CoreNetworkManager::setEventCallback(EventCallback callback) {
     impl->eventCallback = callback;
 }
 
-bool NetworkManager::sendMessage(const std::string& message) {
+bool CoreNetworkManager::sendMessage(const std::string& message) {
     return impl->sendMessage(message);
 }
 
-bool NetworkManager::sendWebSocketMessage(const std::string& message) {
+bool CoreNetworkManager::sendWebSocketMessage(const std::string& message) {
     return impl->sendWebSocketMessage(message);
 }

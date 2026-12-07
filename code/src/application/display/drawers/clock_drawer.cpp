@@ -1,4 +1,5 @@
 #include "clock_drawer.h"
+#include "../../../coresystem/gxepd_colors.h"
 
 void ClockDrawer::drawDigitalClock(IDisplayDriver* driver, int x, int y, String time, String date, int height) {
     if (driver == nullptr) {

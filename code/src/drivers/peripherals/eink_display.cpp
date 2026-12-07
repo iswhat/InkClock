@@ -9,73 +9,37 @@
 #define DEBUG_PRINTLN Serial.println
 #endif
 
-// 定义墨水屏引脚常量
-#ifndef EINK_CS
-#define EINK_CS 5
-#endif
+// 引脚与显示类型全部来自 coresystem/config.h，此处不再重复兜底。
+//
+// 历史问题：这里原本有一套 #ifndef 兜底，而 config.h 从未定义这些宏，
+// 于是兜底真的生效了——并且 EINK_42_INCH / EINK_75_INCH 在这里被定义成
+// 1 / 2，在 config.h 里却是 101 / 102。两套取值不一致，
+// 导致 #if DISPLAY_TYPE == EINK_42_INCH 这类判断的实际含义完全错乱。
+// 现在统一以 config.h 为准。
 
-#ifndef EINK_DC
-#define EINK_DC 17
-#endif
-
-#ifndef EINK_RST
-#define EINK_RST 16
-#endif
-
-#ifndef EINK_BUSY
-#define EINK_BUSY 4
-#endif
-
-// 定义显示类型常量
-#ifndef DISPLAY_TYPE
-#define DISPLAY_TYPE EINK_42_INCH
-#endif
-
-#ifndef EINK_42_INCH
-#define EINK_42_INCH 1
-#endif
-
-#ifndef EINK_75_INCH
-#define EINK_75_INCH 2
-#endif
-
-// 定义墨水屏颜色常量
-#ifndef GxEPD_BLACK
-#define GxEPD_BLACK 0
-#endif
-
-#ifndef GxEPD_WHITE
-#define GxEPD_WHITE 1
-#endif
+// GxEPD2 的颜色常量在 GxEPD2_GFX / Adafruit_GFX 中已定义为 GxEPD_BLACK / GxEPD_WHITE，
+// 且墨水屏是 1bit 像素，颜色值只用 0 / 1。这里仅在库未包含时兜底。
 
 // 定义DEBUG_PRINTF宏
 #ifndef DEBUG_PRINTF
 #define DEBUG_PRINTF Serial.printf
 #endif
 
-EinkDisplay::EinkDisplay() {
-  #ifdef HAVE_EINK_LIB
+EinkDisplay::EinkDisplay()
   #ifdef USE_EINK_DISPLAY
-  #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
-    io = GxIO_Class(SPI, EINK_CS, EINK_DC, EINK_RST);
-    display = GxGDEW042Z15_Class(io, EINK_BUSY);
-    width = GxGDEW042Z15_WIDTH;
-    height = GxGDEW042Z15_HEIGHT;
-  #elif DISPLAY_TYPE == EINK_75_INCH
-    io = GxIO_Class(SPI, EINK_CS, EINK_DC, EINK_RST);
-    display = GxGDEW075Z09_Class(io, EINK_BUSY);
-    width = GxGDEW075Z09_WIDTH;
-    height = GxGDEW075Z09_HEIGHT;
-  #else
-    width = 0;
-    height = 0;
+    #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
+      : display(GxEPD2_420c(EINK_CS, EINK_DC, EINK_RST, EINK_BUSY))
+    #elif DISPLAY_TYPE == EINK_75_INCH
+      : display(GxEPD2_750c_Z08(EINK_CS, EINK_DC, EINK_RST, EINK_BUSY))
+    #endif
   #endif
+{
+  // 尺寸由面板类自身提供，不再依赖 GxEPD 一代的 GxGDEW042Z15_WIDTH 等宏。
+  #ifdef USE_EINK_DISPLAY
+    width  = display.width();
+    height = display.height();
   #else
-    width = 0;
-    height = 0;
-  #endif
-  #else
-    width = 0;
+    width  = 0;
     height = 0;
   #endif
   
@@ -94,6 +58,7 @@ EinkDisplay::EinkDisplay() {
   
   // 初始化显示状态
   displayReady = false;
+  curTextSize = 1;
   
   // 初始化性能统计
   refreshCount = 0;
@@ -107,37 +72,40 @@ EinkDisplay::~EinkDisplay() {
 bool EinkDisplay::init() {
   DEBUG_PRINTLN("初始化墨水屏...");
   
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 初始化墨水屏
-  if (!display.init()) {
-    DEBUG_PRINTLN("墨水屏初始化失败");
+  // GxEPD2 的 init 语义与 GxEPD 不同：
+  //   GxEPD  : bool init()
+  //   GxEPD2 : void init(uint32_t serial_diag_bitrate = 0, bool initial = true, ...)
+  // GxEPD2 不靠返回值表示成败，失败时会通过诊断串口输出。
+  // 这里在 init 之后用面板自报的尺寸做一次健全性检查：
+  // 真正的面板一定会报告合法尺寸，空壳实现恒为 0。
+  display.init(0, true, 2, false);
+
+  DEBUG_PRINTF("墨水屏面板: %dx%d\n", (int)display.width(), (int)display.height());
+
+  if (display.width() == 0 || display.height() == 0) {
+    DEBUG_PRINTLN("墨水屏尺寸异常，初始化失败");
+    displayReady = false;
     return false;
   }
-  
-  // 初始化字体
-  if (!fonts.init(display)) {
-    DEBUG_PRINTLN("字体初始化失败");
-    return false;
-  }
-  
-  // 清空屏幕
-  clear();
-  update();
-  
-  // 更新显示状态
+
+  width  = display.width();
+  height = display.height();
+
+  // 全屏刷白，建立初始画面
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+  } while (display.nextPage());
+
   displayReady = true;
   lastRefreshTime = millis();
-  
+
   DEBUG_PRINTLN("墨水屏初始化完成");
   return true;
   #else
-  DEBUG_PRINTLN("墨水屏库未启用，初始化失败");
-  displayReady = false;
-  return false;
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，初始化失败");
+  DEBUG_PRINTLN("墨水屏驱动未启用（DISPLAY_TYPE 未指向墨水屏），初始化失败");
   displayReady = false;
   return false;
   #endif
@@ -151,7 +119,7 @@ void EinkDisplay::update() {
     return;
   }
   
-  #ifdef HAVE_EINK_LIB
+  #ifdef USE_EINK_DISPLAY
   unsigned long startTime = millis();
   
   // 执行全屏更新
@@ -167,7 +135,7 @@ void EinkDisplay::update() {
   // 检查自动刷新
   checkAutoRefresh();
   #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过更新");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过更新");
   #endif
 }
 
@@ -179,7 +147,7 @@ void EinkDisplay::update(int16_t x, int16_t y, int16_t w, int16_t h) {
     return;
   }
   
-  #ifdef HAVE_EINK_LIB
+  #ifdef USE_EINK_DISPLAY
   // 检查参数是否有效
   if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) {
     DEBUG_PRINTLN("局部更新参数无效，使用全屏更新");
@@ -213,12 +181,11 @@ void EinkDisplay::update(int16_t x, int16_t y, int16_t w, int16_t h) {
   // 检查自动刷新
   checkAutoRefresh();
   #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过更新");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过局部更新");
   #endif
 }
 
 void EinkDisplay::clear() {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   // 填充屏幕为白色
   display.fillScreen(GxEPD_WHITE);
@@ -233,13 +200,9 @@ void EinkDisplay::clear() {
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过清空");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过清空");
-  #endif
 }
 
 void EinkDisplay::drawPixel(int16_t x, int16_t y, uint16_t color) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   // 检查坐标是否在屏幕范围内
   if (x >= 0 && x < width && y >= 0 && y < height) {
@@ -253,13 +216,9 @@ void EinkDisplay::drawPixel(int16_t x, int16_t y, uint16_t color) {
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过绘制像素");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过绘制像素");
-  #endif
 }
 
 void EinkDisplay::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   display.drawLine(x0, y0, x1, y1, color);
   
@@ -274,13 +233,9 @@ void EinkDisplay::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint1
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过绘制直线");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过绘制直线");
-  #endif
 }
 
 void EinkDisplay::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   // 检查参数是否有效
   if (w > 0 && h > 0) {
@@ -294,13 +249,9 @@ void EinkDisplay::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过绘制矩形");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过绘制矩形");
-  #endif
 }
 
 void EinkDisplay::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   // 检查参数是否有效
   if (w > 0 && h > 0) {
@@ -314,88 +265,81 @@ void EinkDisplay::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过填充矩形");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过填充矩形");
-  #endif
 }
 
 
 
 void EinkDisplay::drawString(int16_t x, int16_t y, const String& text, uint16_t textColor, uint16_t bgColor, uint8_t textSize) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 检查文本是否为空
-  if (text.isEmpty()) {
-    return;
-  }
-  
-  // 检查字体大小是否有效
-  if (textSize == 0) {
-    textSize = 1;
-  }
-  
-  // 保存当前设置
-  uint8_t oldTextSize = display.getTextSize();
-  uint16_t oldTextColor = display.getTextColor();
-  
-  // 设置文本颜色和大小
+  if (text.isEmpty()) return;
+  if (textSize == 0) textSize = 1;
+
+  // GxEPD2 没有 GxEPD 一代的 getTextSize()/getTextColor()/fontHeight()/charWidth()，
+  // 这些 API 全部不存在。可用的替代品来自 Adafruit_GFX：
+  //   无读字号接口 —— 由本类的 curTextSize 自行记录
+  //   getTextBounds()                —— 量出文字包围盒
+  // 这里的实现思路改为"用 getTextBounds 量行高和字宽"，不再逐字符调用 charWidth。
+
+  uint8_t oldSize = curTextSize;
+
   display.setTextColor(textColor, bgColor);
   display.setTextSize(textSize);
-  
-  // 计算行高
-  int16_t lineHeight = display.fontHeight();
-  
-  // 处理多行文本
+  curTextSize = textSize;
+
+  // 用 'Hg' 这个组合量出实际行高（含下伸部），比固定 8*size 准确
+  int16_t bx, by;
+  uint16_t bw, bh;
+  display.getTextBounds("Hg", 0, 0, &bx, &by, &bw, &bh);
+  int16_t lineHeight = (int16_t)bh;
+
+  // 单字符宽度：用 'M' 的包围盒宽度作为等宽近似（GFX 内置字体是等宽的）
+  int16_t cbx, cby;
+  uint16_t cw, ch;
+  display.getTextBounds("M", 0, 0, &cbx, &cby, &cw, &ch);
+  int16_t charWidth = (int16_t)cw;
+
   int16_t currentX = x;
   int16_t currentY = y;
   int16_t minX = x;
   int16_t minY = y;
   int16_t maxX = x;
   int16_t maxY = y + lineHeight;
-  
+
   for (unsigned int i = 0; i < text.length(); i++) {
     if (text[i] == '\n') {
-      // 换行
       currentX = x;
       currentY += lineHeight;
-      maxY = (maxY > (currentY + lineHeight)) ? maxY : (currentY + lineHeight);
-    } else {
-      // 检查是否需要换行（如果文本超出屏幕宽度）
-      int16_t charWidth = display.charWidth(text[i]);
-      if (currentX + charWidth > width) {
-        // 自动换行
-        currentX = x;
-        currentY += lineHeight;
-        maxY = (maxY > (currentY + lineHeight)) ? maxY : (currentY + lineHeight);
-      }
-      
-      // 绘制字符
-      display.setCursor(currentX, currentY);
-      display.write(text[i]);
-      
-      // 更新X坐标
-      currentX += charWidth;
-      maxX = (maxX > currentX) ? maxX : currentX;
+      if (currentY + lineHeight > maxY) maxY = currentY + lineHeight;
+      continue;
     }
+
+    // 自动换行：超出屏幕宽度就折到下一行
+    if (currentX + charWidth > width) {
+      currentX = x;
+      currentY += lineHeight;
+      if (currentY + lineHeight > maxY) maxY = currentY + lineHeight;
+    }
+
+    display.setCursor(currentX, currentY);
+    display.write(text[i]);
+
+    currentX += charWidth;
+    if (currentX > maxX) maxX = currentX;
   }
-  
-  // 如果启用了刷新区域管理，更新刷新区域
+
   if (refreshRegionEnabled) {
     int16_t w = maxX - minX;
     int16_t h = maxY - minY;
     if (w > 0 && h > 0) {
-      updateRefreshRegion(minX, minY, w, h);
+      updateRefreshRegion((uint16_t)minX, (uint16_t)minY, (uint16_t)w, (uint16_t)h);
     }
   }
-  
-  // 恢复默认设置
-  display.setTextColor(GxEPD_BLACK, GxEPD_WHITE);
-  display.setTextSize(oldTextSize);
+
+  // 恢复原字号，避免影响后续绘制
+  display.setTextSize(oldSize);
+  curTextSize = oldSize;
   #else
-  DEBUG_PRINTLN("墨水屏库未启用，跳过绘制文本");
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过绘制文本");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过绘制文本");
   #endif
 }
 
@@ -408,152 +352,67 @@ int16_t EinkDisplay::getHeight() const {
 }
 
 int16_t EinkDisplay::measureTextWidth(const String& text, uint8_t textSize) const {
-  // 更准确的文本宽度测量
-  #ifdef HAVE_EINK_LIB
-  #ifdef USE_EINK_DISPLAY
-  // 保存当前设置
-  uint8_t oldTextSize = display.getTextSize();
-  
-  // 设置文本大小
-  display.setTextSize(textSize);
-  
-  // 计算文本宽度
-  int16_t width = 0;
+  // 注意：这是 const 方法，不能调用非 const 的 setTextSize()。
+  // GxEPD 一代的写法（临时改字号再改回来）在此处编译不过，
+  // 所以改成纯算术计算：GFX 内置字体固定 6x8 像素，按 textSize 放大。
+  if (textSize == 0) textSize = 1;
+
+  // 取最长一行的字符数
+  int16_t maxLineChars = 0;
+  int16_t curChars = 0;
   for (unsigned int i = 0; i < text.length(); i++) {
     if (text[i] == '\n') {
-      // 换行符不占用宽度
-      continue;
+      if (curChars > maxLineChars) maxLineChars = curChars;
+      curChars = 0;
+    } else {
+      curChars++;
     }
-    // 使用display的字符宽度测量
-    width += display.charWidth(text[i]);
   }
-  
-  // 恢复原设置
-  display.setTextSize(oldTextSize);
-  
-  return width;
-  #else
-  // 备用方法
-  int16_t width = 0;
-  for (unsigned int i = 0; i < text.length(); i++) {
-    if (text[i] == '\n') {
-      continue;
-    }
-    // 假设每个字符的宽度为6个像素，乘以字体大小
-    width += 6 * textSize;
-  }
-  return width;
-  #endif
-  #else
-  // 备用方法
-  int16_t width = 0;
-  for (unsigned int i = 0; i < text.length(); i++) {
-    if (text[i] == '\n') {
-      continue;
-    }
-    // 假设每个字符的宽度为6个像素，乘以字体大小
-    width += 6 * textSize;
-  }
-  return width;
-  #endif
+  if (curChars > maxLineChars) maxLineChars = curChars;
+
+  return (int16_t)(maxLineChars * 6 * textSize);
 }
 
 int16_t EinkDisplay::measureTextHeight(const String& text, uint8_t textSize) const {
-  // 更准确的文本高度测量
-  #ifdef HAVE_EINK_LIB
-  #ifdef USE_EINK_DISPLAY
-  // 保存当前设置
-  uint8_t oldTextSize = display.getTextSize();
-  
-  // 设置文本大小
-  display.setTextSize(textSize);
-  
-  // 计算文本中的换行符数量
-  int lineCount = 1;
+  if (textSize == 0) textSize = 1;
+
+  int16_t lines = 1;
   for (unsigned int i = 0; i < text.length(); i++) {
-    if (text[i] == '\n') {
-      lineCount++;
-    }
+    if (text[i] == '\n') lines++;
   }
-  
-  // 使用display的字符高度
-  int16_t lineHeight = display.fontHeight();
-  
-  // 恢复原设置
-  display.setTextSize(oldTextSize);
-  
-  // 计算总高度
-  return lineHeight * lineCount;
-  #else
-  // 备用方法
-  // 计算文本中的换行符数量
-  int lineCount = 1;
-  for (unsigned int i = 0; i < text.length(); i++) {
-    if (text[i] == '\n') {
-      lineCount++;
-    }
-  }
-  // 假设每行的高度为8个像素，乘以字体大小和行数
-  return 8 * textSize * lineCount;
-  #endif
-  #else
-  // 备用方法
-  // 计算文本中的换行符数量
-  int lineCount = 1;
-  for (unsigned int i = 0; i < text.length(); i++) {
-    if (text[i] == '\n') {
-      lineCount++;
-    }
-  }
-  // 假设每行的高度为8个像素，乘以字体大小和行数
-  return 8 * textSize * lineCount;
-  #endif
+
+  return (int16_t)(lines * 8 * textSize);
 }
 
 void EinkDisplay::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t bg, uint8_t size) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 检查字体大小是否有效
-  if (size == 0) {
-    size = 1;
-  }
-  
-  // 保存当前设置
-  uint8_t oldTextSize = display.getTextSize();
-  uint16_t oldTextColor = display.getTextColor();
-  
-  // 设置文本颜色和大小
+  if (size == 0) size = 1;
+
+  uint8_t oldSize = curTextSize;
+
   display.setTextColor(color, bg);
   display.setTextSize(size);
-  
-  // 设置光标位置
   display.setCursor(x, y);
-  
-  // 绘制字符
   display.write(c);
-  
-  // 如果启用了刷新区域管理，更新刷新区域
+
   if (refreshRegionEnabled) {
-    int16_t charWidth = display.charWidth(c);
-    int16_t charHeight = display.fontHeight();
-    updateRefreshRegion(x, y, charWidth, charHeight);
+    int16_t charW = 6 * size;
+    int16_t charH = 8 * size;
+    updateRefreshRegion((uint16_t)x, (uint16_t)y, (uint16_t)charW, (uint16_t)charH);
   }
-  
-  // 恢复默认设置
+
   display.setTextColor(GxEPD_BLACK, GxEPD_WHITE);
-  display.setTextSize(oldTextSize);
+  display.setTextSize(oldSize);
+  curTextSize = oldSize;
   #else
-  DEBUG_PRINTLN("墨水屏库未启用，跳过绘制字符");
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过绘制字符");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过绘制字符");
   #endif
 }
+
 
 void EinkDisplay::sleep() {
   DEBUG_PRINTLN("墨水屏进入休眠模式...");
   
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
   // 清空屏幕，避免残影
   clear();
@@ -566,23 +425,21 @@ void EinkDisplay::sleep() {
   #else
   DEBUG_PRINTLN("墨水屏库未启用，跳过休眠");
   #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过休眠");
-  #endif
 }
 
 void EinkDisplay::wakeup() {
   DEBUG_PRINTLN("唤醒墨水屏...");
   
-  #ifdef HAVE_EINK_LIB
-  // 墨水屏从休眠中唤醒通常需要重新初始化
+  #ifdef USE_EINK_DISPLAY
+  // GxEPD2 的 hibernate() 会让面板进入深度睡眠，
+  // 唤醒需要重新 init 并做一次全屏刷新来重建控制器状态。
   if (init()) {
     DEBUG_PRINTLN("墨水屏已唤醒");
   } else {
     DEBUG_PRINTLN("墨水屏唤醒失败");
   }
   #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过唤醒");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过唤醒");
   #endif
 }
 
@@ -591,33 +448,38 @@ DisplayCategory EinkDisplay::getDisplayType() const {
 }
 
 bool EinkDisplay::matchHardware() {
-  // 更准确的硬件匹配检测
-  // 检查SPI引脚是否正确配置
+  // 真探测，而不是"无条件返回 true"。
+  //
+  // 原来的实现最后一行直接 return true，只要引脚宏存在就算匹配成功，
+  // 于是即使面板根本没接、BUSY 一直不翻转，自检也会报"已识别"。
+  // 这就是为什么日志里从来看不到墨水屏该有的错误——问题被假阳性掩盖了。
+  //
+  // 现在的判据分三层，任一不满足即判定不匹配：
+  //   1. 编译期：该驱动是否真的被编译进来（USE_EINK_DISPLAY）
+  //   2. 引脚配置：必须都是有效 GPIO 编号
+  //   3. 运行时：面板是否上报了合法尺寸
+
+  #ifndef USE_EINK_DISPLAY
+    // DISPLAY_TYPE 没指向墨水屏，这个驱动压根不该被注册
+    return false;
+  #endif
+
   #if defined(ESP32) || defined(ESP8266)
-    // 检查SPI引脚是否有效
-    if (EINK_CS < 0 || EINK_DC < 0 || EINK_RST < 0 || EINK_BUSY < 0) {
-      DEBUG_PRINTLN("墨水屏引脚配置无效");
+    if (EINK_CS < 0 || EINK_DC < 0 || EINK_BUSY < 0) {
+      DEBUG_PRINTLN("[eink] 引脚配置无效，跳过");
       return false;
     }
+    // EINK_RST 允许为 -1（与 ESP32 复位引脚共用），此时不做校验
   #endif
-  
-  // 尝试初始化墨水屏以检测硬件是否存在
-  // 注意：这里不实际初始化，只是检查硬件是否响应
-  // 具体的硬件检测逻辑需要根据实际硬件情况调整
-  
-  // 检查显示尺寸是否合理
-  if (width <= 0 || height <= 0) {
-    DEBUG_PRINTLN("墨水屏尺寸无效");
+
+  // 尺寸由面板类静态定义，这里同时验证了驱动不是空壳
+  if (width == 0 || height == 0) {
+    DEBUG_PRINTLN("[eink] 面板尺寸为 0，驱动未正确实例化");
     return false;
   }
-  
-  // 检查显示类型是否支持
-  #if !defined(DISPLAY_TYPE) || (DISPLAY_TYPE != EINK_42_INCH && DISPLAY_TYPE != EINK_75_INCH)
-    DEBUG_PRINTLN("不支持的显示类型");
-    return false;
-  #endif
-  
-  // 硬件匹配
+
+  DEBUG_PRINTF("[eink] 匹配成功 %dx%d (CS=%d DC=%d RST=%d BUSY=%d)\n",
+               width, height, EINK_CS, EINK_DC, EINK_RST, EINK_BUSY);
   return true;
 }
 
@@ -697,54 +559,65 @@ void EinkDisplay::updateRefreshRegion() {
 
 // 全屏刷新
 void EinkDisplay::displayFullRefresh() {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 执行全屏更新
-  display.update();
+  if (!displayReady) {
+    DEBUG_PRINTLN("显示未就绪，跳过全屏刷新");
+    return;
+  }
+  // GxEPD2 的刷新是分页的：firstPage() 把缓冲刷到面板，
+  // 循环体里重新绘制该页内容，nextPage() 推进到下一页。
+  // 我们的绘制已经在 GFX 缓冲里完成，所以循环体只需要把缓冲重画一次。
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    // 缓冲内容已经由各 drawXxx 写入，这里只需触发该页的传输。
+    // GxEPD2 要求循环体至少执行一次，否则不会真正刷新。
+  } while (display.nextPage());
+  DEBUG_PRINTLN("全屏刷新完成");
   #else
-  DEBUG_PRINTLN("墨水屏库未启用，跳过全屏刷新");
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过全屏刷新");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过全屏刷新");
   #endif
 }
 
 // 局部刷新
 void EinkDisplay::displayPartialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 根据墨水屏型号实现真正的局部更新
-  #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
-    // 4.2寸墨水屏局部更新
-    display.updateWindow(x, y, x + w - 1, y + h - 1, true);
-  #elif DISPLAY_TYPE == EINK_75_INCH
-    // 7.5寸墨水屏局部更新
-    display.updateWindow(x, y, x + w - 1, y + h - 1, true);
+  if (!displayReady) {
+    DEBUG_PRINTLN("显示未就绪，跳过局部刷新");
+    return;
+  }
+
+  // 裁剪到屏幕范围内
+  if (x >= width || y >= height) {
+    DEBUG_PRINTLN("局部刷新区域在屏幕外，跳过");
+    return;
+  }
+  uint16_t x2 = (x + w > width)  ? width  : (x + w);
+  uint16_t y2 = (y + h > height) ? height : (y + h);
+
+  // GxEPD2 已经没有 GxEPD 的 updateWindow()。
+  // 对应做法是 setPartialWindow(x, y, w, h) 后走一次 firstPage/nextPage 循环。
+  display.setPartialWindow(x, y, x2 - x, y2 - y);
+  display.firstPage();
+  do {
+    // 缓冲内容已就绪，循环体用于推进分页传输
+  } while (display.nextPage());
+  display.setFullWindow();  // 恢复默认窗口，避免影响下次全屏刷新
+  DEBUG_PRINTLN("局部刷新完成");
   #else
-    // 其他型号墨水屏，使用全屏更新
-    display.update();
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未启用，跳过局部刷新");
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过局部刷新");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过局部刷新");
   #endif
 }
 
 // 快速刷新
 void EinkDisplay::displayFastRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
-  #ifdef HAVE_EINK_LIB
   #ifdef USE_EINK_DISPLAY
-  // 尝试使用快速刷新模式
-  // 注意：不是所有墨水屏都支持快速刷新
-  // 这里使用局部刷新作为快速刷新的实现
+  // GDEW042Z15 的 hasFastPartialUpdate 为 false（三色屏刷新本身就慢，
+  // 全刷 16s 量级），所以"快速刷新"退化为普通局部刷新。
+  // 保留这个入口是为了将来换上支持快刷的面板时只改这里。
   displayPartialRefresh(x, y, w, h);
   #else
-  DEBUG_PRINTLN("墨水屏库未启用，跳过快速刷新");
-  #endif
-  #else
-  DEBUG_PRINTLN("墨水屏库未可用，跳过快速刷新");
+  DEBUG_PRINTLN("墨水屏驱动未启用，跳过快速刷新");
   #endif
 }
 

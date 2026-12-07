@@ -1,5 +1,9 @@
 #include "display_utils.h"
 
+// 显式包含：struct tm / mktime 的定义来源。
+// 此前依赖 Arduino.h 的间接包含，属隐式依赖，头文件链变动即编译失败。
+#include <ctime>
+
 // 自定义字符串填充函数，替代缺少的 padStart 方法
 String DisplayUtils::padStart(String str, unsigned int length, char padChar) {
     if (str.length() >= length) {

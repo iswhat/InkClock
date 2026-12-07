@@ -3,20 +3,11 @@
 
 #include <Arduino.h>
 
-enum LayoutMode {
-    LAYOUT_MODE_STANDARD,
-    LAYOUT_MODE_COMPACT,
-    LAYOUT_MODE_EXPANDED
-};
-
-struct LayoutConfig {
-    LayoutMode screenSize;
-    float leftPanelRatio;
-    float rightPanelRatio;
-    int baseFontSize;
-    int elementSpacing;
-    bool showBorders;
-};
+// 复用 display_manager.h 中的 LayoutMode / LayoutConfig 定义，避免重复定义。
+// 若已被包含，则直接使用；否则引入 display_manager.h。
+#ifndef DISPLAY_MANAGER_H
+#include "../../display_manager.h"
+#endif
 
 class LayoutManager {
 private:
@@ -27,6 +18,7 @@ public:
     void setLayout(LayoutMode mode);
     LayoutConfig getLayout() const;
     void calculateLayout(int width, int height, int& leftPanelWidth, int& rightPanelWidth);
+    void calculateLayout(int width, int height, uint16_t& leftPanelWidth, uint16_t& rightPanelWidth);
 };
 
 #endif // LAYOUT_MANAGER_H

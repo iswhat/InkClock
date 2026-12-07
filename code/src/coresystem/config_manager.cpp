@@ -5,7 +5,7 @@
 
 // 包含SPIFFS头文件（根据平台选择）
 #if defined(ESP32)
-#include <SPIFFS.h>
+#include "arduino_compat_fs.h"
 #elif defined(ESP8266)
 #include <FS.h>
 #endif

@@ -16,24 +16,9 @@
 #include "../application/display_manager.h"
 #include "../firmware_manager.h"
 
-// 前向声明所有管理器类
-class WiFiManager;
-class TimeManager;
-class LunarManager;
-class WeatherManager;
-class SensorManager;
-class StockManager;
-class MessageManager;
-class PowerManager;
-class DisplayManager;
-class APIManager;
-class GeoManager;
-class PluginManager;
+// 前向声明（仅用于未被包含的类型；已 include 的类型不再重复声明）
 class BluetoothManager;
-class ErrorHandlingManager;
 class ConfigManager;
-class NetworkManager;
-class FirmwareManager;
 
 // 静态实例初始化
 DependencyInjectionContainer* DependencyInjectionContainer::instance = nullptr;
@@ -115,8 +100,14 @@ GeoManager* DependencyInjectionContainer::getGeoManager() {
 }
 
 // 便捷方法：获取插件管理器
+// 插件系统当前默认关闭（ENABLE_PLUGIN=0），容器中可能未注册实例。
+// 这里直接返回已注册实例，不做工厂创建，避免对单例执行 delete。
 PluginManager* DependencyInjectionContainer::getPluginManager() {
-  return getInstance<PluginManager>("PluginManager");
+  auto it = instances.find("PluginManager");
+  if (it != instances.end()) {
+    return reinterpret_cast<PluginManager*>(it->second.first);
+  }
+  return nullptr;
 }
 
 // 便捷方法：获取错误处理管理器
@@ -130,8 +121,8 @@ ConfigManager* DependencyInjectionContainer::getConfigManager() {
 }
 
 // 便捷方法：获取网络管理器
-NetworkManager* DependencyInjectionContainer::getNetworkManager() {
-  return getInstance<NetworkManager>("NetworkManager");
+CoreNetworkManager* DependencyInjectionContainer::getNetworkManager() {
+  return getInstance<CoreNetworkManager>("CoreNetworkManager");
 }
 
 // 便捷方法：获取固件管理器
@@ -162,7 +153,7 @@ void DependencyInjectionContainer::initializeAll() {
     wifiManager->init();
   }
   
-  NetworkManager* networkManager = getNetworkManager();
+  CoreNetworkManager* networkManager = getNetworkManager();
   if (networkManager) {
     networkManager->initialize();
   }

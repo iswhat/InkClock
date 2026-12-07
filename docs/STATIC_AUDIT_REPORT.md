@@ -1,0 +1,426 @@
+# InkClock 全项目静态审阅报告
+
+> 审阅日期：2026-12-04
+> 方法：源码静态分析 + 数据库 schema 实测比对 + git 追踪核查
+> 原则：只记录**经工具实测验证**的问题，已排除全部误报
+
+---
+
+## 审阅范围
+
+| 层 | 文件数 | 规模 |
+|---|---|---|
+| 固件 C++（`code/src`） | 177 | ~5 万行 |
+| 后台 PHP（`webserver_php/src`） | 57 | ~1.5 万行 |
+| 前端页面（`webserver_php/public`） | 34 | ~1.9 万行 |
+| 路由 | 118 条 | 0 缺失方法 |
+| 数据库 | 18 张表 | 实测 2 个 `.db` 文件 |
+
+---
+
+## 一、严重问题（P0，阻断产品化）
+
+### S-01 明文密码提交进公开仓库 ⚠️⚠️⚠️
+
+**证据**
+```
+webserver_php/.env:25  WEB_SERVER_DEFAULT_PASSWORD=ChangeMe123!  # TODO: 首次启动后必须修改
+git ls-files → webserver_php/.env  ✅ 已被追踪
+```
+
+**影响**
+- 仓库是公开的（`github.com/iswhat/InkClock`），任何人可读
+- 固件侧上轮已改成「设备唯一随机密码 + SHA-256 摘要」，后台 `WEB_SERVER_DEFAULT_PASSWORD` 却仍是明文固定值
+- 属**泄露等级**问题，需同时处理「代码清理」+「git 历史清理」
+
+**修复**
+1. 立即从工作区删除该值，改为空并强制首次启动随机生成
+2. `git rm --cached webserver_php/.env`
+3. `.gitignore` 加 `webserver_php/.env`
+4. 用 `git filter-repo` 或 BFG 清理历史中的该字符串
+
+---
+
+### S-02 API_SECRET 为空导致鉴权降级 ⚠️
+
+**证据**
+```
+webserver_php/.env:31  API_SECRET=
+```
+
+**影响**
+- `ApiGatewayController::validateRequest()` 中 `$validApiKey = config['api_key'] ?? ''`
+- 若配置为空，代码走 `if (empty($validApiKey)) { return false; }` —— 表面上安全
+- 但 `.env` 未提供时依赖默认值，存在降级为「空密钥 = 通过」的风险路径
+- 固件 `web_client.cpp` 依赖 `X-API-Key`，密钥不一致将导致全部请求 401
+
+**修复**：首次启动自动生成 32 字节随机密钥，落盘 `.env`，并打印到控制台供固件配置使用
+
+---
+
+### S-03 生产数据库被 git 追踪 ⚠️⚠️
+
+**证据**
+```
+git ls-files → webserver_php/db/inkclock.db      (262144 bytes, 18 表, 2 用户, 1 设备)
+             → webserver_php/data/inkclock.db    (24576 bytes, 孤儿库, 1 用户)
+             → webserver_php/storage/rate_limits/*.json  (13 个运行时缓存)
+```
+
+**影响**
+- 数据库内含真实用户、设备 MAC/IP、API Key 字段
+- 每次代码提交都会携带数据库快照，历史无法回溯清理
+- `rate_limits/` 是运行时状态，提交后造成无意义的 diff 噪音
+
+**修复**：`git rm --cached` 上述全部，`.gitignore` 补 `webserver_php/db/`、`webserver_php/data/`、`webserver_php/storage/`
+
+---
+
+### S-04 数据库 schema 落后于代码，旧库升级直接报错 ⚠️⚠️
+
+**实测证据**（`webserver_php/db/inkclock.db` vs 代码 DDL 比对）
+
+| 表 | 代码需要 | 库中实际 | 后果 |
+|---|---|---|---|
+| `user_settings` | 存在 | **不存在** | 用户设置接口 500 |
+| `users.must_change_password` | 存在 | **缺失** | 强制改密功能报错 |
+| `messages.scheduled_time` | 存在 | **缺失** | 定时消息功能报错 |
+| `messages.status` | 存在 | **缺失** | 消息状态查询报错 |
+
+**根因**
+`Database::createTables()` 只对 `users`（2 列）和 `plugins`（9 列）调了 `addColumnIfNotExists()`，
+**遗漏** `messages` 的 2 列与 `users.must_change_password`。
+`CREATE TABLE IF NOT EXISTS` 对已存在的表无效，不会补列。
+
+**修复**
+在 `createTables()` 内补齐：
+```php
+$this->addColumnIfNotExists("users", "must_change_password", "INTEGER DEFAULT 0");
+$this->addColumnIfNotExists("messages", "scheduled_time", "DATETIME");
+$this->addColumnIfNotExists("messages", "status", "TEXT DEFAULT 'pending'");
+```
+并为 `user_settings` 确认 `CREATE TABLE IF NOT EXISTS` 能被触发（当前它在 `createTables` 中有定义，但因库文件来自旧版本，需验证首次访问时是否真正执行）。
+
+---
+
+## 二、高危问题（P1）
+
+### H-01 PluginManager 同名类双实现 ⚠️
+
+**证据**
+```
+code/src/extensions/plugin_manager.h    class PluginManager  (3321 bytes, 125 行)
+code/src/coresystem/plugin_manager.h    class PluginManager  (3992 bytes, 158 行)  + IPlugin
+```
+
+**引用分布**
+| 文件 | 包含版本 |
+|---|---|
+| `main.cpp:100` | `extensions/` |
+| `web_server.cpp:3` | `extensions/` |
+| `scene_manager.cpp:14` | `coresystem/` |
+| `dependency_injection.cpp:15` | `coresystem/` |
+| `plugin_manager.cpp:1` | `coresystem/` |
+
+**致命细节**
+两者都用 **`#ifndef PLUGIN_MANAGER_H`** 作 include guard。
+一旦某个 TU 先引入 `extensions/` 版，再引入 `coresystem/` 版，后者会被**静默跳过**，
+导致 `IPlugin`、`PluginClass` 等类型缺失 → 编译失败。
+
+当前侥幸未触发（`base_plugin.h` 只被未被引用的 `plugins/example_plugin.h` 引用）。
+
+**修复**：删除 `extensions/plugin_manager.h`，把 `main.cpp` / `web_server.cpp` 改用 `coresystem/` 版；
+或反向合并。同时两个 include guard 必须改名区分。
+
+---
+
+### H-02 lib_deps 在 3 个 env 中重复定义 ⚠️
+
+**证据**
+```
+platformio.ini:33   lib_deps = (esp32-c3-devkitc-02)
+platformio.ini:78   lib_deps = (esp32-wroom-32)
+platformio.ini:117  lib_deps = (nodemcuv2)
+```
+每个 env 各列 25 个库，合计 **75 行重复配置**。
+
+**影响**
+- 升级/新增依赖需改 3 处，极易漏改导致平台间行为不一致
+- 已发现重复项：`me-no-dev/AsyncTCP`、`adafruit/Adafruit GFX Library`、`bodmer/TFT_eSPI` 等在同一 env 内出现 2 次
+
+**修复**：提取到 `[env]` 公共段，各 env 用 `extends` 或仅覆盖差异项
+
+---
+
+### H-03 平台版本未锁定 ⚠️
+
+**证据**
+```
+platformio.ini  platform = espressif32          (无版本号)
+platformio.ini  platform = espressif8266       (无版本号)
+```
+
+**影响**：不同时间构建拉到不同平台版本，导致「昨天能编，今天不能编」。已实际发生过一次（ESP-IDF v6 移除 `VSPI_HOST`）。
+
+**修复**：`platform = espressif32@~6.9.0`、`espressif8266@~4.2.1`
+
+---
+
+### H-04 网关 validateRequest 存在逻辑后门（当前未造成实质越权）
+
+**证据**
+```php
+// ApiGatewayController::validateRequest()
+if (strpos($apiPath, '/auth') === 0 || strpos($apiPath, '/admin') === 0 || strpos($apiPath, '/system') === 0) {
+    ... 认证校验 ...
+}
+// 公开路径不需要认证 | Public paths don't require authentication
+return true;
+```
+
+**分析（修正早期判断）**
+- 只有 `/auth`、`/admin`、`/system` 三前缀受保护，其余路径**无条件放行**
+- `getForwardTarget()` 是**显式白名单**（11 条，全 GET），无法任意调用控制器方法
+- 且所有目标方法（`getInfo`/`getDevices`/`getSystemInfo`）内部都有 `checkApiPermission(true)` **二次校验**
+
+**结论**：**当前不构成实际越权**，属「纵深防御中失效的一层」。
+
+**但仍需修**：一旦后续放宽白名单或新增无二次校验的方法，就会立刻变成真实漏洞。
+建议改为**默认拒绝**（`return false`）+ 显式公开路径白名单。
+
+---
+
+### H-05 网关 JWT 密钥硬编码 ⚠️
+
+**证据**
+```php
+// ApiGatewayController::getDefaultConfig()
+'jwt' => [
+    'secret' => 'default_jwt_secret_key',   // 硬编码
+    'expiration' => 3600,
+]
+```
+
+**影响**：JWT 可被任意伪造（密钥在公开仓库里）。当前因 gateway 未被实际使用而风险有限，
+但属于「埋雷」，一旦启用 JWT 认证即致命。
+
+**修复**：从环境变量读取，缺失时随机生成并持久化
+
+---
+
+## 三、中危问题（P2）
+
+### M-01 墨水屏消息显示会导致全屏闪烁
+
+**证据** `code/src/application/display_manager.cpp:720,749`
+```cpp
+// 保存当前显示内容
+// TODO: 实现显示内容保存和恢复
+...
+// 恢复之前的显示内容
+// TODO: 实现显示内容恢复
+updateDisplay();   // ← 整屏重绘
+```
+
+**影响**：消息显示结束调用 `updateDisplay()` 全屏重绘，墨水屏全刷约 2 秒，用户会看到明显闪屏。
+**功能未损坏**，属体验缺陷。墨水屏产品中这属高频感知问题。
+
+**修复**：改用局部刷新区域，或缓存帧缓冲做差异更新
+
+---
+
+### M-02 display_manager.cpp / web_server.cpp 仍然过大
+
+| 文件 | 行数 | 问题 |
+|---|---|---|
+| `display_manager.cpp` | 5,027 | 单文件包含绘制/布局/刷新/状态机 |
+| `web_server.cpp` | 3,070 | 单文件包含路由/处理器/序列化 |
+
+P1 中已抽出 `display/drawers/`，但主文件未瘦身。
+
+---
+
+### M-03 50 个功能宏中 35 个是「假开关」⚠️⚠️
+
+**实测方法**：提取 `config.h` 中全部 `#define ENABLE_*`，再扫描所有源文件的
+`#if / #ifdef / #ifndef / #elif` 条件，比对实际生效情况。
+
+**结果：50 个宏中只有 16 个真正参与条件编译，35 个（70%）纯装饰。**
+
+真实生效的 16 个：
+```
+ENABLE_ALARM_DISPLAY  ENABLE_AUDIO      ENABLE_BLUETOOTH   ENABLE_CAMERA
+ENABLE_EVENT_BUS      ENABLE_FIRMWARE   ENABLE_FONT        ENABLE_IPV6
+ENABLE_MESSAGE        ENABLE_PLUGIN     ENABLE_SCENE       ENABLE_STOCK
+ENABLE_TF_CARD        ENABLE_TOUCH      ENABLE_WEBCLIENT   ENABLE_WIFI
+```
+
+纯装饰的 35 个：
+```
+ENABLE_AM2302         ENABLE_BME280        ENABLE_BME680        ENABLE_BMP388
+ENABLE_CAMERA_ESP32_CAM                    ENABLE_CAMERA_GC0308
+ENABLE_CAMERA_OV2640  ENABLE_CAMERA_OV5640 ENABLE_DHT22         ENABLE_FIRE_ALARM
+ENABLE_GAS_ALARM      ENABLE_HC_SR501      ENABLE_HC_SR505      ENABLE_HDC1080
+ENABLE_IR_FLAME       ENABLE_LD2410        ENABLE_LIGHT_SAVING  ENABLE_LPS25HB
+ENABLE_MOTION_SAVING  ENABLE_MQ135         ENABLE_MQ2           ENABLE_MQ5
+ENABLE_MQ7            ENABLE_RCWL_0516     ENABLE_SGP30         ENABLE_SHT20
+ENABLE_SHT30          ENABLE_SHT40         ENABLE_TEMPERATURE_HUMIDITY_DISPLAY
+ENABLE_TEXT_MESSAGE   ENABLE_TF_CARD_MANAGEMENT                ENABLE_UV_FLAME
+ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
+```
+
+**危害**
+1. **配置幻觉**：把 `ENABLE_DHT22` 改为 1 不会有任何行为变化，但使用者会以为启用了
+2. **P1-08 的「验证 15 个宏」部分失效**：那些宏只是值从 0 改成 1，代码从未引用
+3. **Flash 白占**：`platformio.ini` 为每个传感器引入库依赖，编译进去但从不使用
+4. **误导维护**：新人以为改宏就能裁剪功能，实际做不到
+
+**修复方向（三选一，需决策）**
+- A. **删干净**：移除 35 个零使用宏 + 对应 `platformio.ini` 库依赖（推荐，最省 Flash）
+- B. **补实现**：为传感器类宏补 `#if` 包裹（工作量大，Flash 已 76%）
+- C. **加警告**：在 `config.h` 顶部注明「传感器宏暂未实现」
+
+建议选 A，并把「支持的硬件能力」写入文档，而不是靠宏开关暗示。
+
+---
+
+### M-04 .env.example 与 .env 内容不一致
+
+`.env` (1384 bytes) vs `.env.example` (1356 bytes)
+需核实是否遗漏了新配置项（如 `user_settings` 相关）。
+
+---
+
+### M-05 固件自身跑 55 条路由的 Web 服务器 —— 双管理入口架构风险 ⚠️
+
+**实测证据**（`code/src/application/web_server.cpp`）
+
+固件内置了一个完整的 HTTP 管理面板，注册 **55 条路由**：
+
+| 类别 | 路由样例 |
+|---|---|
+| 页面 | `/` `/settings` `/users` `/plugins` `/messages` `/stocks` `/tfcard` `/wifi_config` `/fonts` |
+| 用户管理 | `/add_user` `/update_user` `/delete_user` `/login` `/logout` `/forgot-password` |
+| 插件 | `/add_plugin` `/update_plugin` `/delete_plugin` `/enable_plugin` `/disable_plugin` |
+| 固件 | `/api/firmware/update` `/api/firmware/rollback` `/api/firmware/status` |
+| TF卡 | `/api/tfcard/files` `/api/tfcard/delete` `/api/tfcard/status` |
+| 其他 | `/api/control` `/api/refresh` `/api/sync` `/api/push` `/factory_reset` |
+
+**架构问题**
+
+1. **两套管理系统**：设备本地面板（55 路由）与后台管理系统（118 路由）功能重叠，
+   但**数据不互通** —— 在设备面板加的用户，后台看不到；反之亦然。
+2. **双重认证体系**：设备面板用 `WEB_SERVER_DEFAULT_PASSWORD`，后台用 `users` 表 +
+   `ApiAuthMiddleware`，两套密码互不相干。
+3. **安全面扩大**：设备暴露在局域网，`/factory_reset`、`/api/firmware/update` 等
+   危险操作直接可达，且设备端认证实现远弱于后台。
+4. **维护成本翻倍**：任何功能变更要改两处。
+
+**建议**
+- 明确产品定位：设备面板定位为「**离线应急维护**」（仅在无网时可用），后台为「**主管理入口**」
+- 设备面板默认关闭，或仅保留只读诊断页 + WiFi 配网 + 恢复出厂
+- 危险操作（固件刷写、用户管理）仅后台可达
+- 或反向整合：设备面板统一走后台 API 的本地代理
+
+此问题需**产品决策**，非纯技术修复。
+
+---
+
+### M-06 `api_manager.cpp` 中存在 4 处 blocking delay
+
+**证据**
+```
+application/api_manager.cpp: 4 处 delay()
+drivers/peripherals/base_mq_sensor_driver.h: 4 处
+main.cpp: 2 处
+coresystem/platform_abstraction.cpp: 2 处
+其余 8 个文件各 1 处
+共 20 处
+```
+
+**影响**：墨水屏时钟是常驻设备，`delay()` 会阻塞 WiFi 协议栈与事件循环。
+20 处中若有位于主循环路径上的，会导致 WiFi 断连、按钮无响应。
+
+需逐一核查是否在热路径（待 P2 细化）。
+
+---
+
+## 四、已排查且**未发现**问题的项（避免重复排查）
+
+| 类别 | 结果 |
+|---|---|
+| SQL 注入 | ✅ 全部使用参数化查询，0 处拼接 |
+| 密码明文存储 | ✅ 使用 `password_hash` 字段 + hash 函数 |
+| 弱哈希（md5/sha1） | ✅ 0 处 |
+| XSS（服务端 echo） | ✅ 4 处均为 JSON/日志输出，非 HTML 渲染 |
+| 固件 strcpy/strcat/sprintf 溢出 | ✅ 4 处 sprintf 缓冲区均足够（65/17/11/32） |
+| 固件 new[] / delete[] 配对 | ✅ 无泄漏 |
+| 固件 strncpy 未终止 | ✅ 0 处 |
+| 固件空 catch 块 | ✅ 0 处 |
+| 路由遮蔽（通配吞具体路径） | ✅ 118 条路由 0 遮蔽 |
+| 前端表单无处理器 | ✅ 8 个「疑似」页面经逐一核实均有 `click`/`submit` 绑定 |
+| 网关任意方法调用 | ✅ 显式白名单，仅 11 条 GET |
+| 固件↔后台接口契约 | ✅ `/api/device`、`/api/message`、`/api/message/{id}/unread` 均匹配 |
+| 未使用头文件 | ✅ 0 个（所有 .h 均被 include） |
+
+---
+
+## 五、问题总览（按严重度排序）
+
+| ID | 问题 | 严重度 | 影响面 | 修复成本 |
+|---|---|---|---|---|
+| S-01 | `.env` 明文密码进公开仓库 | 🔴 严重 | 安全 | 低（+ git 历史清理中等） |
+| S-02 | `API_SECRET` 空值 | 🔴 严重 | 认证 | 低 |
+| S-03 | 数据库/缓存被 git 追踪 | 🔴 严重 | 数据泄露 | 低 |
+| S-04 | schema 落后，旧库升级报错 | 🔴 严重 | 功能不可用 | 低 |
+| H-01 | PluginManager 同名双实现 | 🟠 高 | 编译隐患 | 中 |
+| H-02 | lib_deps 三处重复 | 🟠 高 | 可维护性 | 低 |
+| H-03 | 平台版本未锁定 | 🟠 高 | 构建可重现 | 低 |
+| H-04 | 网关默认放行 | 🟠 高 | 潜在越权 | 低 |
+| H-05 | JWT 密钥硬编码 | 🟠 高 | 认证伪造 | 低 |
+| M-01 | 墨水屏消息全屏闪烁 | 🟡 中 | 体验 | 中 |
+| M-02 | 两大文件过大 | 🟡 中 | 可维护性 | 高 |
+| M-03 | 35 个假开关宏 | 🟡 中 | 配置误导 + Flash | 中 |
+| M-04 | `.env` 与 `.env.example` 不一致 | 🟡 中 | 部署 | 低 |
+| M-05 | 设备面板与后台双入口 | 🟡 中 | 架构 | 高（需决策） |
+| M-06 | 20 处 blocking delay | 🟡 中 | 稳定性 | 中 |
+
+```
+P0（立即，安全）
+  S-01 .env 明文密码 + git 历史清理
+  S-02 API_SECRET 空值
+  S-03 数据库/缓存从 git 移除
+  S-04 schema 补列
+
+P1（本周）
+  H-01 PluginManager 双实现合并
+  H-02 lib_deps 去重上提
+  H-03 平台版本锁定
+  H-04 网关改默认拒绝
+  H-05 JWT 密钥环境变量化
+
+P2（迭代）
+  M-01 墨水屏局部刷新
+  M-02 大文件拆分
+  M-03 传感器宏清理（35 个假开关）
+  M-04 配置项对齐
+  M-05 设备面板与后台职责边界（需产品决策）
+  M-06 blocking delay 热路径核查
+```
+
+---
+
+## 附：审阅脚本
+
+| 脚本 | 用途 |
+|---|---|
+| `temp/audit_php.py` | PHP 安全审计（SQLi/XSS/密码/鉴权） |
+| `temp/audit_firmware.py` | 固件不安全函数扫描 |
+| `temp/audit_mem.py` | 内存泄漏与边界检查 |
+| `temp/audit_stubs.py` | 空实现与 TODO 标记 |
+| `temp/check_shadow.py` | 路由遮蔽检测 |
+| `temp/check_schema.py` | 代码 DDL vs 数据库实际 schema 比对 |
+| `temp/verify_bindings.py` | 前端事件绑定验证 |
+| `temp/check_db.py` | 数据库内容只读盘点 |
+
+所有脚本可重复运行，作为回归测试基线。

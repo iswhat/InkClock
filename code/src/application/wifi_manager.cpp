@@ -5,6 +5,7 @@ Preferences preferences;
 #endif
 #if defined(ESP32)
 #include <esp_system.h>
+#include <esp_netif.h>
 #endif
 
 WiFiManager::WiFiManager() {
@@ -38,11 +39,10 @@ void WiFiManager::init() {
   
   // 启用IPv6支持
   #if defined(ESP32)
-  WiFi.enableIpV6();
+  WiFi.enableIPv6();
   #endif
   
-  // 禁用WiFi自动连接
-  WiFi.setAutoConnect(false);
+  // 禁用WiFi自动连接（仅保留自动重连控制）
   WiFi.setAutoReconnect(false);
   
   // 配置WiFi电源管理，平衡功耗和性能
@@ -212,6 +212,30 @@ void WiFiManager::reconnect() {
   }
 }
 
+#if PLATFORM_ESP32
+// 读取本机链路本地 IPv6 地址（ESP32 Arduino Core 无 WiFiClass::localIPv6）
+String WiFiManager::getIPv6Address() {
+  esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (!netif) {
+    return "";
+  }
+
+  esp_ip6_addr_t ip6 = {};
+  if (esp_netif_get_ip6_linklocal(netif, &ip6) != ESP_OK) {
+    return "";
+  }
+
+  char buf[48] = {0};
+  snprintf(buf, sizeof(buf), IPV6STR, IPV62STR(ip6));
+  return String(buf);
+}
+
+bool WiFiManager::hasIPv6() {
+  String addr = getIPv6Address();
+  return !addr.isEmpty() && addr != "::";
+}
+#endif
+
 void WiFiManager::printWiFiStatus() {
   DEBUG_PRINTLN("\nWiFi连接成功");
   DEBUG_PRINT("SSID: ");
@@ -220,7 +244,7 @@ void WiFiManager::printWiFiStatus() {
   DEBUG_PRINTLN(WiFi.localIP());
   // 显示IPv6地址
   DEBUG_PRINT("IPv6地址: ");
-  DEBUG_PRINTLN(WiFi.localIPv6());
+  DEBUG_PRINTLN(getIPv6Address());
   DEBUG_PRINT("信号强度: ");
   int rssi = WiFi.RSSI();
   DEBUG_PRINT(rssi);

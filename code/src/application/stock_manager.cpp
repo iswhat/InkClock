@@ -2,7 +2,7 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #if PLATFORM_ESP32
-#include <SPIFFS.h>
+#include "../coresystem/arduino_compat_fs.h"
 #elif PLATFORM_ESP8266
 #include <FS.h>
 #include <LittleFS.h>

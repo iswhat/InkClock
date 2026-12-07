@@ -1,7 +1,7 @@
 #ifndef WEATHER_DRAWER_H
 #define WEATHER_DRAWER_H
 
-#include "display_driver.h"
+#include "../../../drivers/peripherals/display_driver.h"
 #include <Arduino.h>
 
 class WeatherDrawer {

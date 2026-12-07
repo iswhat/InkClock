@@ -1,6 +1,6 @@
 #include "plugin_manager.h"
 #include <Arduino.h>
-#include <SPIFFS.h>
+#include "arduino_compat_fs.h"
 
 PluginManager::PluginManager() {
     pluginMutex = xSemaphoreCreateMutex();
@@ -105,7 +105,7 @@ void PluginManager::scanPlugins() {
     xSemaphoreTake(pluginMutex, portMAX_DELAY);
     
     // 扫描SPIFFS中的插件目录
-    File root = SPIFFS.open("/plugins");
+    File root = SPIFFS.open("/plugins", FILE_READ);
     if (root) {
         while (File file = root.openNextFile()) {
             if (file.isDirectory()) {

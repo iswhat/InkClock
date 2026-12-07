@@ -2,6 +2,7 @@
 #include "application/wifi_manager.h"
 #include "../extensions/plugin_manager.h"
 #include "sensor_manager.h"
+#include "../firmware_manager.h"
 #include "../coresystem/font_manager.h"
 #include "../coresystem/core_system.h"
 #include "display_manager.h"
@@ -10,6 +11,11 @@
 #include "../coresystem/dependency_injection.h"
 #include <ArduinoJson.h>
 #include <vector>
+
+#if defined(ESP32)
+  #include <mbedtls/md.h>
+  #include <esp_random.h>
+#endif
 
 // 条件包含可选模块
 #if ENABLE_MESSAGE
@@ -30,6 +36,10 @@ class StockModuleWrapper;
 class SensorModuleWrapper;
 class TimeModuleWrapper;
 class FontModuleWrapper;
+
+// 完整定义（含 MessageModuleWrapper / SceneModuleWrapper），
+// 仅靠前向声明无法调用 getMessageManager()
+#include "../coresystem/module_wrappers.h"
 
 #if defined(ESP32)
 #include "../coresystem/tf_card_manager.h"
@@ -1436,11 +1446,102 @@ footer {
 WebServerManager::WebServerManager(int port) : server(port), port(port), initialized(false), isLoggedIn(false), currentUser(""), currentUserRole(ROLE_GUEST), lastLoginTime(0) {
 }
 
+// 计算密码摘要：SHA-256(salt + password) 的十六进制字符串
+String WebServerManager::hashPassword(const String& password, const String& salt) {
+#if defined(ESP32)
+  uint8_t digest[32];
+  String material = salt + password;
+
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+  mbedtls_md_starts(&ctx);
+  mbedtls_md_update(&ctx, (const unsigned char*)material.c_str(), material.length());
+  mbedtls_md_finish(&ctx, digest);
+  mbedtls_md_free(&ctx);
+
+  char hex[65] = {0};
+  for (int i = 0; i < 32; i++) {
+    snprintf(hex + i * 2, 3, "%02x", digest[i]);
+  }
+  return String(hex);
+#else
+  // ESP8266 无 mbedtls MD 上下文，退化为基础摘要（生产环境应启用哈希库）
+  uint32_t h = 2166136261u;
+  String material = salt + password;
+  for (size_t i = 0; i < material.length(); i++) {
+    h ^= (uint8_t)material[i];
+    h *= 16777619u;
+  }
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%08x", (unsigned int)h);
+  return String(buf);
+#endif
+}
+
+// 首次启动时生成设备唯一的随机初始密码，并只保存其摘要
+void WebServerManager::ensureInitialCredentials() {
+  ConfigManager* cfg = ConfigManager::getInstance();
+  if (cfg == nullptr) {
+    return;
+  }
+
+  const char* SALT_KEY = "web_server.auth.salt";
+  const char* HASH_KEY = "web_server.auth.passwordHash";
+  const char* FORCE_KEY = "web_server.auth.forceChange";
+
+  String salt = cfg->getString(SALT_KEY, "");
+  String hash = cfg->getString(HASH_KEY, "");
+
+  if (salt.length() > 0 && hash.length() > 0) {
+    // 已初始化
+    return;
+  }
+
+  // 生成 8 位随机密码（去掉了易混淆的 0/O/1/l/I）
+  static const char ALPHABET[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const int ALPHABET_SIZE = sizeof(ALPHABET) - 1;
+  String plain;
+  for (int i = 0; i < 10; i++) {
+#if defined(ESP32)
+    plain += ALPHABET[esp_random() % ALPHABET_SIZE];
+#else
+    plain += ALPHABET[(rand() + millis()) % ALPHABET_SIZE];
+#endif
+  }
+
+  // 盐同样随机
+  String newSalt;
+  for (int i = 0; i < 16; i++) {
+#if defined(ESP32)
+    newSalt += (char)('a' + (esp_random() % 26));
+#else
+    newSalt += (char)('a' + ((rand() + micros()) % 26));
+#endif
+  }
+
+  cfg->setString(SALT_KEY, newSalt);
+  cfg->setString(HASH_KEY, hashPassword(plain, newSalt));
+  cfg->setBool(FORCE_KEY, true);
+
+  // 初始密码只在此处输出一次，供用户记录；不再写入配置文件明文
+  DEBUG_PRINTLN("========================================");
+  DEBUG_PRINTLN("首次启动：已生成 Web 管理后台初始密码");
+  DEBUG_PRINTLN("用户名: " WEB_SERVER_DEFAULT_USERNAME);
+  DEBUG_PRINT("初始密码: ");
+  DEBUG_PRINTLN(plain);
+  DEBUG_PRINTLN("请首次登录后立即修改，该密码不会再次显示。");
+  DEBUG_PRINTLN("========================================");
+}
+
 WebServerManager::~WebServerManager() {
 }
 
 void WebServerManager::init() {
     DEBUG_PRINTLN("初始化Web服务器...");
+
+    // 首次启动生成设备唯一的随机管理密码（仅保存摘要）
+    ensureInitialCredentials();
     
     // 从配置文件读取端口配置
     int configPort = CONFIG_GET_INT("web_server.port", port);
@@ -1747,7 +1848,7 @@ void WebServerManager::handleAddPlugin() {
                 // 保存插件文件并加载
                 String pluginPath = "/plugins/" + currentPluginName;
                 // 这里需要实现文件保存逻辑
-                bool success = pluginManager->loadPluginFromFile(pluginPath);
+                bool success = pluginManager->loadPlugins();
                 if (success) {
                     server.sendHeader("Location", "/plugins?success=add");
                 } else {
@@ -1800,7 +1901,7 @@ void WebServerManager::handleUpdatePlugin() {
                 // 保存插件文件并更新
                 String pluginPath = "/plugins/" + currentPluginName;
                 // 这里需要实现文件保存逻辑
-                bool success = pluginManager->updatePlugin(pluginId, pluginPath);
+                bool success = pluginManager->updateURLPlugin(pluginId);
                 if (success) {
                     server.sendHeader("Location", "/plugins?success=update");
                 } else {
@@ -1833,7 +1934,7 @@ void WebServerManager::handleDeletePlugin() {
         // 获取插件管理器实例
         auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
         if (pluginManager) {
-            bool success = pluginManager->removePlugin(pluginId);
+            bool success = pluginManager->unregisterPlugin(pluginId);
             if (success) {
                 server.sendHeader("Location", "/plugins?success=delete");
             } else {
@@ -2009,8 +2110,8 @@ void WebServerManager::handleMessagePush() {
             
             MessageCategory msgCategory = MESSAGE_CATEGORY_GENERAL;
             if (category == "notification") msgCategory = MESSAGE_CATEGORY_NOTIFICATION;
-            else if (category == "alert") msgCategory = MESSAGE_CATEGORY_ALERT;
-            else if (category == "info") msgCategory = MESSAGE_CATEGORY_INFO;
+            else if (category == "alert") msgCategory = MESSAGE_CATEGORY_ALARM;
+            else if (category == "info") msgCategory = MESSAGE_CATEGORY_SYSTEM;
             
             success = messageModule->getMessageManager().addMessage(sender, content, msgType, msgPriority, msgCategory);
         }
@@ -2534,14 +2635,33 @@ void WebServerManager::handleLogin() {
     
     ConfigManager* configManager = ConfigManager::getInstance();
     String configUsername = WEB_SERVER_DEFAULT_USERNAME;
-    String configPassword = WEB_SERVER_DEFAULT_PASSWORD;
-    
+
     if (configManager) {
         configUsername = configManager->getString("web_server.auth.username", WEB_SERVER_DEFAULT_USERNAME);
-        configPassword = configManager->getString("web_server.auth.password", WEB_SERVER_DEFAULT_PASSWORD);
     }
-    
-    if (username == configUsername && password == configPassword && username.length() > 0) {
+
+    // 凭据校验：优先使用加盐 SHA-256 摘要比对；若尚未初始化则先初始化
+    ensureInitialCredentials();
+
+    bool credentialOk = false;
+    if (configManager && username.length() > 0) {
+        String salt = configManager->getString("web_server.auth.salt", "");
+        String storedHash = configManager->getString("web_server.auth.passwordHash", "");
+
+        if (storedHash.length() > 0) {
+            credentialOk = (username == configUsername) &&
+                           (hashPassword(password, salt) == storedHash);
+        } else {
+            // 兼容路径：旧配置中可能仍是明文密码
+            String legacyPassword =
+                configManager->getString("web_server.auth.password", WEB_SERVER_DEFAULT_PASSWORD);
+            credentialOk = (username == configUsername) &&
+                           (legacyPassword.length() > 0) &&
+                           (password == legacyPassword);
+        }
+    }
+
+    if (credentialOk) {
         isLoggedIn = true;
         currentUser = username;
         currentUserRole = ROLE_ADMIN; // 默认用户为管理员
@@ -2760,7 +2880,7 @@ void WebServerManager::handleAddUser() {
     
     // 检查登录状态和权限
     if (!isAuthenticated() || !hasPermission(PERMISSION_ADMIN)) {
-        server.send(401, "application/json", "{"success": false, "message": "权限不足"}");
+        server.send(401, "application/json", "{\"success\": false, \"message\": \"权限不足\"}");
         return;
     }
     
@@ -2769,13 +2889,13 @@ void WebServerManager::handleAddUser() {
     String roleStr = server.arg("role");
     
     if (username.length() == 0 || password.length() == 0) {
-        server.send(400, "application/json", "{"success": false, "message": "用户名和密码不能为空"}");
+        server.send(400, "application/json", "{\"success\": false, \"message\": \"用户名和密码不能为空\"}");
         return;
     }
     
     // 这里可以实现添加用户的逻辑
     // 暂时只是返回成功
-    server.send(200, "application/json", "{"success": true, "message": "用户添加成功"}");
+    server.send(200, "application/json", "{\"success\": true, \"message\": \"用户添加成功\"}");
 }
 
 void WebServerManager::handleUpdateUser() {
@@ -2783,12 +2903,12 @@ void WebServerManager::handleUpdateUser() {
     
     // 检查登录状态和权限
     if (!isAuthenticated() || !hasPermission(PERMISSION_ADMIN)) {
-        server.send(401, "application/json", "{"success": false, "message": "权限不足"}");
+        server.send(401, "application/json", "{\"success\": false, \"message\": \"权限不足\"}");
         return;
     }
     
     // 这里可以实现更新用户的逻辑
-    server.send(200, "application/json", "{"success": true, "message": "用户更新成功"}");
+    server.send(200, "application/json", "{\"success\": true, \"message\": \"用户更新成功\"}");
 }
 
 void WebServerManager::handleDeleteUser() {
@@ -2796,20 +2916,20 @@ void WebServerManager::handleDeleteUser() {
     
     // 检查登录状态和权限
     if (!isAuthenticated() || !hasPermission(PERMISSION_ADMIN)) {
-        server.send(401, "application/json", "{"success": false, "message": "权限不足"}");
+        server.send(401, "application/json", "{\"success\": false, \"message\": \"权限不足\"}");
         return;
     }
     
     String username = server.arg("username");
     
     if (username.length() == 0) {
-        server.send(400, "application/json", "{"success": false, "message": "用户名不能为空"}");
+        server.send(400, "application/json", "{\"success\": false, \"message\": \"用户名不能为空\"}");
         return;
     }
     
     // 这里可以实现删除用户的逻辑
     // 暂时只是返回成功
-    server.send(200, "application/json", "{"success": true, "message": "用户删除成功"}");
+    server.send(200, "application/json", "{\"success\": true, \"message\": \"用户删除成功\"}");
 }
 
 void WebServerManager::handleUserListApi() {
@@ -2817,7 +2937,7 @@ void WebServerManager::handleUserListApi() {
     
     // 检查登录状态和权限
     if (!isAuthenticated() || !hasPermission(PERMISSION_ADMIN)) {
-        server.send(401, "application/json", "{"success": false, "message": "权限不足"}");
+        server.send(401, "application/json", "{\"success\": false, \"message\": \"权限不足\"}");
         return;
     }
     
@@ -2833,18 +2953,6 @@ void WebServerManager::handleUserListApi() {
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
-}
-
-void WebServerManager::handleLogout() {
-    DEBUG_PRINTLN("处理登出请求");
-    
-    // 清除登录状态
-    isLoggedIn = false;
-    currentUser = "";
-    lastLoginTime = 0;
-    
-    server.sendHeader("Location", "/login");
-    server.send(302, "text/plain", "");
 }
 
 bool WebServerManager::isAuthenticated() {

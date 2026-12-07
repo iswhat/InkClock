@@ -1,0 +1,24 @@
+{
+  "folders": [
+    {
+      "name": "InkClock 固件",
+      "path": "code"
+    },
+    {
+      "name": "InkClock 仓库根目录",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "wokwi.hidePersonalInfo": false,
+    "files.encoding": "utf8",
+    "files.autoGuessEncoding": true,
+    "terminal.integrated.defaultProfile.windows": "Command Prompt"
+  },
+  "extensions": {
+    "recommendations": [
+      "wokwi.wokwi-vscode",
+      "platformio.platformio-ide"
+    ]
+  }
+}

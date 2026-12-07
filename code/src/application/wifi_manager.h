@@ -30,8 +30,9 @@ public:
   int getSignalStrength() { return WiFi.RSSI(); }
   String getIPAddress() { return WiFi.localIP().toString(); }
   #if PLATFORM_ESP32
-  String getIPv6Address() { return WiFi.localIPv6().toString(); }
-  bool hasIPv6() { return WiFi.localIPv6().toString() != "::" && WiFi.localIPv6().toString() != "0000:0000:0000:0000:0000:0000:0000:0000"; }
+  // ESP32 Arduino Core 未提供 WiFiClass::localIPv6()，改用全局接口查询
+  String getIPv6Address();
+  bool hasIPv6();
   #elif PLATFORM_ESP8266
   String getIPv6Address() { return "IPv6 not supported"; }
   bool hasIPv6() { return false; }

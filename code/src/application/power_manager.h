@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "../coresystem/config.h"
+#include "../coresystem/event_bus.h"
 
 // 电池历史数据大小
 #define BATTERY_HISTORY_SIZE 10
@@ -10,7 +11,7 @@
 class CoreSystem;
 
 // 电池状态事件数据结构
-class BatteryStatusEventData {
+class BatteryStatusEventData : public EventData {
 public:
   float voltage;
   int percentage;

@@ -1,0 +1,22 @@
+{
+  "extra_esptool_args": {
+    "after": "hard_reset",
+    "before": "default_reset",
+    "chip": "esp32",
+    "stub": true
+  },
+  "flash_files": {
+    "0x0": "bootloader.bin",
+    "0x1000": "bootloader.bin",
+    "0x8000": "partitions.bin",
+    "0xe000": "boot_app0.bin",
+    "0x10000": "firmware.bin"
+  },
+  "flash_settings": {
+    "compress": true,
+    "encrypt": false,
+    "flash_mode": "dio",
+    "flash_size": "4MB",
+    "flash_freq": "40m"
+  }
+}

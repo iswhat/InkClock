@@ -13,9 +13,20 @@
 // ========================================
 #include <Arduino.h>
 #include <SPI.h>
-#include <SPIFFS.h>
-#include <WiFi.h>
-#include <HTTPClient.h>
+
+// 按平台包含：ESP32 提供 SPIFFS，ESP8266 使用 LittleFS/FS
+#if defined(ESP32)
+  #include <SPIFFS.h>
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+#elif defined(ESP8266)
+  #include <LittleFS.h>
+  #include <ESP8266WiFi.h>
+  #include <ESP8266HTTPClient.h>
+#else
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+#endif
 
 // ========================================
 // JPEG 解码器配置
@@ -23,10 +34,13 @@
 #ifdef USE_JPEG_DECODER
   #include <JPEGDecoder.h>
   #define JPEG_DECODER_ENABLED 1
-#else
-  // 使用 ESP32 内置的 JPEG 解码功能
+#elif defined(ESP32)
+  // 使用 ESP32 内置的 JPEG 解码功能（ROM 提供 tjpgd）
   #include <rom/tjpgd.h>
   #define JPEG_DECODER_ENABLED 1
+#else
+  // ESP8266 无 rom/tjpgd.h，图片解码能力关闭
+  #define JPEG_DECODER_ENABLED 0
 #endif
 
 // ========================================

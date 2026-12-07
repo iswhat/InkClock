@@ -61,22 +61,28 @@ enum SensorType {
 
 
 // 传感器配置结构
+//
+// 字段必须带默认值。原来的纯 C 风格 struct 没有任何初始化器，
+// 使用方 `SensorConfig config;` 声明在栈上后只赋了部分字段，
+// 未赋值的字段（典型如 gasThreshold）读出来是栈上的随机字节。
+// 实测在 Wokwi 下 MQ 传感器打印出「阈值: 1061162458」这类垃圾值，
+// 且每次扫描结果都不同，导致气体报警逻辑完全不可用。
 typedef struct {
-  SensorType type;      // 传感器类型
-  int pin;             // 传感器引脚（单总线传感器）
-  uint8_t address;     // I2C传感器地址
-  float tempOffset;    // 温度校准偏移量
-  float humOffset;     // 湿度校准偏移量
-  unsigned long updateInterval; // 更新间隔（毫秒）
-  
+  SensorType type = SENSOR_TYPE_AUTO_DETECT; // 传感器类型
+  int pin = -1;             // 传感器引脚（单总线传感器）；-1 表示使用驱动内默认引脚
+  uint8_t address = 0;      // I2C 传感器地址
+  float tempOffset = 0.0f;  // 温度校准偏移量
+  float humOffset = 0.0f;   // 湿度校准偏移量
+  unsigned long updateInterval = 60000; // 更新间隔（毫秒）
+
   // 报警阈值配置
-  float tempMinThreshold; // 温度下限报警阈值
-  float tempMaxThreshold; // 温度上限报警阈值
-  float humidityMinThreshold; // 湿度下限报警阈值
-  float humidityMaxThreshold; // 湿度上限报警阈值
-  int gasThreshold;    // 气体浓度报警阈值
-  bool flameThreshold; // 火焰检测报警阈值
-  int lightThreshold;  // 光照强度报警阈值
+  float tempMinThreshold = -40.0f;   // 温度下限报警阈值
+  float tempMaxThreshold = 85.0f;    // 温度上限报警阈值
+  float humidityMinThreshold = 0.0f; // 湿度下限报警阈值
+  float humidityMaxThreshold = 100.0f; // 湿度上限报警阈值
+  int gasThreshold = 0;    // 气体浓度报警阈值；0 表示使用驱动内默认值
+  bool flameThreshold = false; // 火焰检测报警阈值
+  int lightThreshold = 0;  // 光照强度报警阈值；0 表示使用驱动内默认值
 } SensorConfig;
 
 // 传感器抽象接口

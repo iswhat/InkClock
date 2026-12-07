@@ -209,7 +209,7 @@ void PowerManager::update() {
     batteryTemperature, 
     isCharging
   );
-  EVENT_PUBLISH(EVENT_BATTERY_STATUS_UPDATED, batteryData);
+  EVENT_PUBLISH(EVENT_POWER_STATE_CHANGED, std::static_pointer_cast<EventData>(batteryData));
   
   DEBUG_PRINT("Battery: ");
   DEBUG_PRINT(batteryVoltage);

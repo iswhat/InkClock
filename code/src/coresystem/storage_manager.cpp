@@ -1,7 +1,8 @@
 #include "storage_manager.h"
+#include "coresystem/config.h"
 #include <Arduino.h>
 #if defined(ESP32)
-#include <SPIFFS.h>
+#include "arduino_compat_fs.h"
 #include <SD.h>
 #elif defined(ESP8266)
 #include <LittleFS.h>

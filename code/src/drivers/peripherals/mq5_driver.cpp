@@ -1,6 +1,15 @@
 #include "mq5_driver.h"
 
 /**
+ * @brief 获取传感器类型
+ *
+ * @return 传感器类型枚举值
+ */
+SensorType MQ5Driver::getType() const {
+  return SENSOR_TYPE_MQ5;
+}
+
+/**
  * @brief 获取清洁空气中的Rs/R0比值
  * 
  * MQ5在清洁空气中的Rs/R0比值约为6.5

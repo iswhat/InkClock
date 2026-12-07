@@ -5,7 +5,7 @@
 #include "coresystem/config.h"
 #include <memory>
 
-#if PLATFORM_ESP32
+#if PLATFORM_ESP32 && ENABLE_BLUETOOTH
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -21,7 +21,7 @@ private:
   String wifiSSID;
   String wifiPassword;
   
-#if PLATFORM_ESP32
+#if PLATFORM_ESP32 && ENABLE_BLUETOOTH
   BLEServer* pServer;
   BLEService* pService;
   BLECharacteristic* pWiFiSSIDCharacteristic;
