@@ -1,4 +1,5 @@
 #include "status_drawer.h"
+#include "../../../coresystem/gxepd_colors.h"
 
 void StatusDrawer::drawStatusBar(IDisplayDriver* driver, int x, int y, float voltage, int percentage, bool isCharging, int messageCount, int height) {
     if (driver == nullptr) {

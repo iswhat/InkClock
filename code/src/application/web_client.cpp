@@ -1,6 +1,6 @@
 #include "web_client.h"
 #if defined(ESP32)
-#include <SPIFFS.h>
+#include "../coresystem/arduino_compat_fs.h"
 #elif defined(ESP8266)
 #include <FS.h>
 #include <LittleFS.h>
@@ -22,6 +22,34 @@ extern APIManager apiManager;
 
 // WebServer配置
 #define DEVICE_ID_FILE "/device_id.txt"
+
+/**
+ * @brief 构造统一的后台请求头（含 API 鉴权）
+ *
+ * 后台的 ApiAuthMiddleware 要求所有非公开接口携带 X-API-Key，
+ * 缺失会直接返回 401。
+ */
+static String buildAuthHeaders() {
+  String headers = "Content-Type: application/json";
+  String key = API_KEY;
+  key.trim();
+  if (key.length() > 0) {
+    headers += "\nX-API-Key: " + key;
+  }
+  return headers;
+}
+
+/**
+ * @brief 规范化后台基础 URL（去掉尾部斜杠）
+ */
+static String normalizeBaseUrl(const String& base) {
+  String url = base;
+  url.trim();
+  while (url.endsWith("/")) {
+    url.remove(url.length() - 1);
+  }
+  return url;
+}
 
 WebClient::WebClient() {
   deviceId = "";
@@ -99,32 +127,51 @@ bool WebClient::registerDevice() {
   
   // 尝试所有可用的Web服务器URL
   for (int i = 0; i < 3; i++) {
-    // 构建HTTP请求URL
-    String url = webServerUrls[i];
-    url += "?path=device";
-    
+    String base = normalizeBaseUrl(webServerUrls[i]);
+    if (base.length() == 0) {
+      continue;
+    }
+
+    // 后台标准路由：POST /api/device
+    String url = base + "/api/device";
+
     DEBUG_PRINT("尝试使用Web服务器: ");
     DEBUG_PRINTLN(url);
-    
+
     // 使用API管理器发送POST请求
-    ApiResponse apiResponse = apiManager.post(url, deviceInfo, API_TYPE_CUSTOM, 0); // 不缓存
-    
+    ApiRequest req;
+    req.url = url;
+    req.method = "POST";
+    req.headers = buildAuthHeaders();
+    req.body = deviceInfo;
+    req.timeout = 10000;
+    req.type = API_TYPE_CUSTOM;
+    req.cacheTime = 0;
+    ApiResponse apiResponse = apiManager.sendRequest(req);
+
     // 检查请求结果
     if (apiResponse.status == API_STATUS_SUCCESS) {
       // 解析响应
       JsonDocument doc;
       if (parseJsonResponse(apiResponse.response, doc)) {
-        if (doc["success"] == true) {
-          deviceId = doc["device_id"].as<String>();
+        JsonObject data = doc["data"].is<JsonObject>() ? doc["data"].as<JsonObject>() : doc.as<JsonObject>();
+        String gotId = data["device_id"].is<String>() ? data["device_id"].as<String>() : "";
+        if (gotId.length() == 0) {
+          gotId = data["id"].is<String>() ? data["id"].as<String>() : "";
+        }
+
+        if (gotId.length() > 0) {
+          deviceId = gotId;
           saveDeviceId(deviceId);
           DEBUG_PRINT("设备注册成功，ID: ");
           DEBUG_PRINTLN(deviceId);
-          // 更新当前使用的Web服务器索引
           currentWebServerIndex = i;
           return true;
         }
       }
-      
+
+      DEBUG_PRINTLN("设备注册响应无法解析");
+    } else {
       DEBUG_PRINTLN("设备注册失败: " + apiResponse.error);
     }
   }
@@ -138,34 +185,47 @@ bool WebClient::fetchMessages() {
   
   // 尝试所有可用的Web服务器URL
   for (int i = 0; i < 3; i++) {
-    // 构建HTTP请求URL
-    String url = webServerUrls[i];
-    url += "?path=message/" + deviceId + "/unread";
-    
+    String base = normalizeBaseUrl(webServerUrls[i]);
+    if (base.length() == 0) {
+      continue;
+    }
+
+    // 后台标准路由：GET /api/message/{deviceId}/unread
+    String url = base + "/api/message/" + deviceId + "/unread";
+
     DEBUG_PRINT("尝试使用Web服务器: ");
     DEBUG_PRINTLN(url);
-    
-    // 使用API管理器发送GET请求
-    ApiResponse apiResponse = apiManager.get(url, API_TYPE_CUSTOM, 60000); // 缓存1分钟
-    
+
+    ApiRequest req;
+    req.url = url;
+    req.method = "GET";
+    req.headers = buildAuthHeaders();
+    req.timeout = 15000;
+    req.type = API_TYPE_CUSTOM;
+    req.cacheTime = 0;   // 消息必须实时，不能走缓存
+    ApiResponse apiResponse = apiManager.sendRequest(req);
+
     // 检查请求结果
-    if (apiResponse.status == API_STATUS_SUCCESS || apiResponse.status == API_STATUS_CACHED) {
-      // 解析响应
+    if (apiResponse.status == API_STATUS_SUCCESS) {
       JsonDocument doc;
       if (parseJsonResponse(apiResponse.response, doc)) {
-        if (doc.containsKey("messages")) {
-          JsonArray messages = doc["messages"];
-          if (messages.size() > 0) {
-            processMessages(messages);
-          }
-          // 更新当前使用的Web服务器索引
-          currentWebServerIndex = i;
-          DEBUG_PRINTLN("获取消息成功");
-          return true;
+        JsonArray messages;
+        if (doc["data"].is<JsonArray>()) {
+          messages = doc["data"].as<JsonArray>();
+        } else if (doc["messages"].is<JsonArray>()) {
+          messages = doc["messages"].as<JsonArray>();
         }
+
+        if (!messages.isNull() && messages.size() > 0) {
+          processMessages(messages);
+        }
+
+        currentWebServerIndex = i;
+        DEBUG_PRINTLN("获取消息成功");
+        return true;
       }
     }
-    
+
     DEBUG_PRINTLN("获取消息失败: " + apiResponse.error);
   }
   
@@ -185,30 +245,40 @@ bool WebClient::sendMessage(String content, String type) {
   
   // 尝试所有可用的Web服务器URL
   for (int i = 0; i < 3; i++) {
-    // 构建HTTP请求URL
-    String url = webServerUrls[i];
-    url += "?path=message";
-    
+    String base = normalizeBaseUrl(webServerUrls[i]);
+    if (base.length() == 0) {
+      continue;
+    }
+
+    // 后台标准路由：POST /api/message
+    String url = base + "/api/message";
+
     DEBUG_PRINT("尝试使用Web服务器: ");
     DEBUG_PRINTLN(url);
-    
-    // 使用API管理器发送POST请求
-    ApiResponse apiResponse = apiManager.post(url, messageJson, API_TYPE_CUSTOM, 0); // 不缓存
-    
+
+    ApiRequest req;
+    req.url = url;
+    req.method = "POST";
+    req.headers = buildAuthHeaders();
+    req.body = messageJson;
+    req.timeout = 10000;
+    req.type = API_TYPE_CUSTOM;
+    req.cacheTime = 0;
+    ApiResponse apiResponse = apiManager.sendRequest(req);
+
     // 检查请求结果
     if (apiResponse.status == API_STATUS_SUCCESS) {
-      // 解析响应
       JsonDocument respDoc;
       if (parseJsonResponse(apiResponse.response, respDoc)) {
-        if (respDoc["success"] == true) {
+        bool ok = respDoc["success"].is<bool>() ? respDoc["success"].as<bool>() : true;
+        if (ok) {
           DEBUG_PRINTLN("消息发送成功");
-          // 更新当前使用的Web服务器索引
           currentWebServerIndex = i;
           return true;
         }
       }
-      
-      DEBUG_PRINTLN("消息发送失败: " + apiResponse.error);
+
+      DEBUG_PRINTLN("消息发送失败");
     }
   }
   

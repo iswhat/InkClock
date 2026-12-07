@@ -1,4 +1,5 @@
 #include "sensor_drawer.h"
+#include "../../../coresystem/gxepd_colors.h"
 
 void SensorDrawer::drawSensorData(IDisplayDriver* driver, int x, int y, float temperature, float humidity, int height) {
     if (driver == nullptr) {

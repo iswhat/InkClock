@@ -5,15 +5,20 @@
  */
 
 #include "image_decoder_config.h"
-#include <SPIFFS.h>
+#include "../coresystem/arduino_compat_fs.h"
 
 // ========================================
 // JPEG 解码实现
 // ========================================
-#ifdef SUPPORTS_JPEG
+#if SUPPORTS_JPEG
 
-// 使用 ESP32 内置的 JPEG 解码器
+// 使用 ESP32 内置的 JPEG 解码器（ESP8266 无此 ROM 组件）
+#if defined(ESP32)
 #include <rom/tjpgd.h>
+#else
+#undef SUPPORTS_JPEG
+#define SUPPORTS_JPEG 0
+#endif
 
 typedef struct {
   uint8_t* data;
@@ -21,12 +26,12 @@ typedef struct {
   int size;
 } JpegSource;
 
-static int jpegRead(JDEC* decoder, uint8_t* buffer, int length) {
+static unsigned int jpegRead(JDEC* decoder, uint8_t* buffer, unsigned int length) {
   JpegSource* source = (JpegSource*)decoder->device;
   
   if (buffer) {
     int available = source->size - source->offset;
-    int toRead = min(length, available);
+    int toRead = (int)min((int)length, available);
     memcpy(buffer, source->data + source->offset, toRead);
     source->offset += toRead;
     return toRead;
@@ -36,7 +41,7 @@ static int jpegRead(JDEC* decoder, uint8_t* buffer, int length) {
   }
 }
 
-static int jpegDraw(JDEC* decoder, void* bitmap, JRECT* rect) {
+static unsigned int jpegDraw(JDEC* decoder, void* bitmap, JRECT* rect) {
   // 这里需要调用实际的显示驱动
   // 由于显示驱动在 DisplayManager 中，这里只做框架实现
   return 1;
@@ -117,7 +122,7 @@ int jpegDecode(const char* filename, int x, int y, int width, int height) {
 // ========================================
 // PNG 解码实现
 // ========================================
-#ifdef SUPPORTS_PNG
+#if SUPPORTS_PNG
 
 #include <PNGdec.h>
 
@@ -189,7 +194,7 @@ int pngDecode(const char* filename, int x, int y, int width, int height) {
 // ========================================
 // GIF 解码实现
 // ========================================
-#ifdef SUPPORTS_GIF
+#if SUPPORTS_GIF
 
 #include <GIFDEC.h>
 

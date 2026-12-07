@@ -40,9 +40,50 @@ InkClock is a smart e-paper clock and perpetual calendar system based on multipl
 - STM32
 - RP2040
 
+#### Display Driver Architecture
+
+The display layer follows a "one interface, two implementations" design. Which one gets
+compiled is decided by `DISPLAY_TYPE` in `coresystem/config.h`. Both implement the same
+`IDisplayDriver` interface, so `display_manager` treats them identically.
+
+| Driver | Library | Panel | Purpose |
+|--------|---------|-------|---------|
+| `EinkDisplay` | GxEPD2 1.6.7 | 4.2" tri-color GDEW042Z15 (400x300, UC8176) / 7.5" tri-color | Primary target |
+| `TftDisplay` | TFT_eSPI 2.5.43 | ILI9341 (240x320) | Visible simulation path |
+
+**Why a TFT path exists**: Wokwi has no e-paper part, so e-ink behavior can only be
+inferred from serial logs. The TFT path gives you something you can actually *see* --
+prove first that `display_manager`'s layout, drawing and refresh logic is correct,
+then reason about e-ink rendering. Otherwise "wrong layout" and "driver not wired up"
+become indistinguishable.
+
+**Switching** -- change one line in `code/src/coresystem/config.h`:
+
+```c
+#define DISPLAY_TYPE EINK_42_INCH_HEMA    // e-paper (default)
+#define DISPLAY_TYPE DISPLAY_TFT_ILI9341  // TFT (simulation / TFT panel)
+```
+
+`config.h` derives `USE_EINK_DISPLAY` / `USE_TFT_DISPLAY` from `DISPLAY_TYPE`
+automatically, so there is no scattered macro bookkeeping. They are mutually exclusive
+because Flash usage is already at 77% -- compiling `GxEPD2` and `TFT_eSPI` together
+would overflow the 1.25 MB app partition.
+
+**Pins** -- all defined once, in `config.h`:
+
+| E-paper | Pin | TFT | Pin |
+|---------|-----|-----|-----|
+| `EINK_CS` | 5 | `TFT_CS` | 15 |
+| `EINK_DC` | 17 | `TFT_DC` | 27 |
+| `EINK_RST` | 16 | `TFT_RST` | -1 (shared reset) |
+| `EINK_BUSY` | 4 | `TFT_MOSI` | 23 |
+| | | `TFT_MISO` | 19 |
+| | | `TFT_SCLK` | 18 |
+
 #### E-Paper Displays
-- Support for multiple sizes: 2.13", 2.9", 4.2", 5.83", 7.5", etc.
-- Support for black and white, black and white red, black and white yellow and other color modes
+- 4.2" tri-color (black/white/red) GDEW042Z15, 400x300, UC8176 -- current default
+- 7.5" tri-color (black/white/red) GDEW075Z08, 640x384
+- Drivers use **GxEPD2** throughout (the first-generation GxEPD API is no longer used)
 
 #### Sensor Support
 - **Temperature and Humidity**: DHT11/22, AM2302, SHT30/31/40, HTU21D, HDC1080, BME280, BME680
@@ -67,6 +108,19 @@ The following are the detailed documents of the project, stored in the `doc/` di
 | Hardware Material Selection Guide | Hardware component selection reference | [doc/Hardware Material Selection Guide.md](doc/Hardware Material Selection Guide.md) |
 | Circuit Design Guide | Circuit design and PCB layout guide | [doc/Circuit Design Guide.md](doc/Circuit Design Guide.md) |
 | Development Hardware Description | Detailed description of development boards and hardware components | [doc/Development Hardware Description.md](doc/Development Hardware Description.md) |
+
+### Engineering and Operations Docs (`docs/`)
+
+| Document | Contents |
+|----------|----------|
+| [P0-P3_TASKS.md](docs/P0-P3_TASKS.md) | Tiered task list with dependency graph and three-level acceptance criteria (L1 compile / L2 boot / L3 behavior) |
+| [OPTIMIZATION_CHECKLIST.md](docs/OPTIMIZATION_CHECKLIST.md) | Code optimization checklist with measured results |
+| [SIMULATION.md](docs/SIMULATION.md) | Wokwi simulation setup and visual debugging |
+| [SIMULATOR_STRATEGY.md](docs/SIMULATOR_STRATEGY.md) | Simulator selection rationale and trade-offs |
+| [WOKWI_VSCODE_SETUP.md](docs/WOKWI_VSCODE_SETUP.md) | Wokwi + VS Code integration |
+| [BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md) | Multi-runtime backend options and coexistence |
+| [API_CONTRACT.md](docs/API_CONTRACT.md) | 118 API routes contract (auto-generated, authoritative) |
+| [STATIC_AUDIT_REPORT.md](docs/STATIC_AUDIT_REPORT.md) | Full-project static audit report |
 
 ## Project Structure
 
@@ -125,8 +179,8 @@ InkClock/
 │   │   │   │   ├── bmp388_driver.cpp/h        # BMP388 pressure sensor driver
 │   │   │   │   ├── dht22_driver.cpp/h         # DHT22 temperature and humidity sensor driver
 │   │   │   │   ├── display_driver.h           # Display driver interface
-│   │   │   │   ├── eink_display.cpp/h         # E-paper display management
-│   │   │   │   ├── eink_driver.cpp/h          # E-paper driver
+│   │   │   │   ├── eink_display.cpp/h          # E-paper driver (GxEPD2 / GDEW042Z15)
+│   │   │   │   ├── tft_display.cpp/h           # TFT driver (TFT_eSPI / ILI9341)
 │   │   │   │   ├── gy30_driver.cpp/h          # GY30 light sensor driver
 │   │   │   │   ├── hc_sr501_driver.cpp/h      # HC-SR501 human presence sensor driver
 │   │   │   │   ├── hc_sr505_driver.cpp/h      # HC-SR505 human presence sensor driver
@@ -167,7 +221,7 @@ InkClock/
 │   ├── doc/            # Documentation directory
 │   ├── hardware/       # Hardware related files
 │   ├── tool/           # Tool scripts
-│   ├── webserver/      # Web server code
+│   ├── webserver_php/      # Web server code
 │   │   ├── config/     # Web server configuration
 │   │   ├── public/     # Web server static files
 │   │   ├── src/        # Web server source code
@@ -256,12 +310,65 @@ InkClock/
    - WiFiManager
    - NTPClient
 
-### 2. PlatformIO
+### 2. PlatformIO (recommended)
 
-1. Install Visual Studio Code
-2. Install PlatformIO plugin
-3. Open project folder
-4. PlatformIO will automatically install dependency libraries
+**GUI**: install VS Code with the PlatformIO extension, then open the `code/` folder.
+
+**Command line** (no VS Code required, suitable for CI):
+
+```bash
+cd code
+
+# Build for the three target platforms
+python -m platformio run -e esp32-wroom-32   # ESP32 DevKit, main target
+python -m platformio run -e esp32-c3-devkitc-02
+python -m platformio run -e nodemcuv2        # ESP8266, tight RAM
+
+# Simulation-only environment (enables extra boot logging)
+python -m platformio run -e esp32-wokwi
+```
+
+> On Windows prefer `python -m platformio` over bare `platformio`; this avoids
+> application-control (Device Guard) blocking the executable.
+
+**Key dependency versions** (see `code/platformio.ini`):
+
+| Library | Version | Purpose |
+|---------|---------|---------|
+| `zinggjm/GxEPD2` | ^1.6.7 | E-paper driver |
+| `bodmer/TFT_eSPI` | ^2.5.43 | TFT driver |
+| `adafruit/Adafruit GFX Library` | ^1.12.4 | Graphics base class |
+| `bblanchon/ArduinoJson` | ^7.4.2 | JSON parsing |
+| `bitbank2/PNGdec` | ^1.1.0 | PNG decoding |
+| `bitbank2/JPEGDEC` | ^1.0.2 | JPEG decoding |
+
+**Partition table**: `code/partitions_inkclock.csv` defines a 1.375 MB SPIFFS
+partition and must be referenced explicitly via `board_build.partitions` in each env.
+Using the default table makes `SPIFFS.begin()` return `ESP_ERR_NOT_FOUND (-10025)`
+and configuration will not persist.
+
+### 3. Run the full check suite
+
+```bash
+cd code
+scripts\verify.cmd
+```
+
+Six stages: logic self-test -> compile -> PHP syntax -> backend smoke -> frontend JS ->
+simulation boot assertions.
+
+### 4. Wokwi simulation
+
+Run the firmware without hardware and watch the UI plus serial output in a browser:
+
+```bash
+scripts\sim_live.cmd          # interactive visual simulation
+scripts\run_sim.cmd           # serial mode
+scripts\run_sim.cmd shot      # run once and capture a screenshot
+```
+
+Requires the `WOKWI_CLI_TOKEN` environment variable (personal credential, never
+committed). See [docs/SIMULATION.md](docs/SIMULATION.md).
 
 ## Troubleshooting
 

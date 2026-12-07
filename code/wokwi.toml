@@ -1,0 +1,19 @@
+# Wokwi 项目配置
+# 文档： https://docs.wokwi.com/vscode/project-config
+#
+# 由 scripts/wokwi_prepare.py 生成的 flasher_args.json 描述分段烧录布局：
+#   bootloader 同时放 0x0 与 0x1000 是刻意为之 ——
+#   真机只读 0x0（完全标准），Wokwi CLI 0.29.1 从 0x1000 的副本启动，
+#   一份配置同时兼容真机与仿真。详见 docs/SIMULATOR_STRATEGY.md。
+#
+# 构建：
+#   python -m platformio run -e esp32-wokwi
+#   python scripts/wokwi_prepare.py esp32-wokwi
+#
+# 若只给 application-only 的 firmware.bin，Wokwi 会套用自带默认分区表
+# （无 spiffs 分区），固件启动即报 spiffs partition could not be found。
+
+[wokwi]
+version = 1
+firmware = "flasher_args.json"
+elf = ".pio/build/esp32-wokwi/firmware.elf"

@@ -1,0 +1,198 @@
+/**
+ * PluginController — 14 条路由
+ *
+ * 插件分两类：
+ *   native  — 内置插件，随固件发布（数据库仅记录元信息）
+ *   external — 外部插件，通过 URL 或上传安装
+ */
+import { createDb } from '../db';
+import { ok, fail, parsePagination, paginated } from '../response';
+function db(ctx) {
+    return createDb(ctx.env.DB);
+}
+function str(v, fallback = '') {
+    return v === undefined || v === null ? fallback : String(v).trim();
+}
+/** 内置插件清单（与固件 extensions/ 一致） */
+const BUILTIN_PLUGINS = [
+    { name: 'clock', version: '1.0.0', description: '时钟显示', author: 'InkClock', type: 'native', entry: 'builtin://clock' },
+    { name: 'weather', version: '1.0.0', description: '天气显示', author: 'InkClock', type: 'native', entry: 'builtin://weather' },
+    { name: 'calendar', version: '1.0.0', description: '日历显示', author: 'InkClock', type: 'native', entry: 'builtin://calendar' },
+    { name: 'stock', version: '1.0.0', description: '股票行情', author: 'InkClock', type: 'native', entry: 'builtin://stock' },
+    { name: 'message', version: '1.0.0', description: '消息推送', author: 'InkClock', type: 'native', entry: 'builtin://message' },
+];
+async function getPlugins(ctx) {
+    const d = db(ctx);
+    const { page, pageSize } = parsePagination(ctx.query);
+    const { items, total } = await d.paginate(`SELECT * FROM plugins ORDER BY id ASC`, [], page, pageSize);
+    return paginated(items, total, page, pageSize);
+}
+async function getPluginStats(ctx) {
+    const d = db(ctx);
+    const total = (await d.scalar(`SELECT COUNT(*) FROM plugins`)) ?? 0;
+    const enabled = (await d.scalar(`SELECT COUNT(*) FROM plugins WHERE status = 'enabled'`)) ?? 0;
+    const pending = (await d.scalar(`SELECT COUNT(*) FROM plugins WHERE status = 'pending'`)) ?? 0;
+    return ok({ total, enabled, pending, disabled: total - enabled - pending });
+}
+async function getDevicePlugins(ctx) {
+    const d = db(ctx);
+    const deviceId = ctx.params.deviceId;
+    const rows = await d.query(`SELECT p.*, dp.enabled AS device_enabled, dp.config AS device_config
+       FROM device_plugins dp JOIN plugins p ON p.id = dp.plugin_id
+      WHERE dp.device_id = ? ORDER BY p.id ASC`, [deviceId]);
+    return ok(rows);
+}
+async function getPendingPlugins(ctx) {
+    const d = db(ctx);
+    const rows = await d.query(`SELECT * FROM plugins WHERE status = 'pending' ORDER BY id DESC`);
+    return ok(rows);
+}
+async function addExternalPlugin(ctx) {
+    const d = db(ctx);
+    const b = (ctx.body ?? {});
+    const name = str(b.name);
+    const url = str(b.url) || str(b.entry);
+    if (!name)
+        return fail('缺少插件名称', 400, 'VALIDATION');
+    if (!url)
+        return fail('缺少插件地址', 400, 'VALIDATION');
+    const exists = await d.queryOne(`SELECT id FROM plugins WHERE name = ?`, [name]);
+    if (exists)
+        return fail('插件已存在', 409, 'DUPLICATE');
+    const { lastRowId } = await d.execute(`INSERT INTO plugins (name, version, description, author, type, entry, status, config)
+     VALUES (?, ?, ?, ?, 'external', ?, 'pending', ?)`, [
+        name,
+        str(b.version) || '1.0.0',
+        str(b.description) || null,
+        str(b.author) || null,
+        url,
+        b.config ? JSON.stringify(b.config) : null,
+    ]);
+    return ok({ id: lastRowId }, '插件已登记，待审核', 201);
+}
+async function uploadPlugin(ctx) {
+    // Workers 不落地文件，改为接收 base64 并存储元数据；
+    // 实际推送由设备直接从 URL 拉取。
+    const b = (ctx.body ?? {});
+    const name = str(b.name);
+    if (!name)
+        return fail('缺少插件名称', 400, 'VALIDATION');
+    const d = db(ctx);
+    const exists = await d.queryOne(`SELECT id FROM plugins WHERE name = ?`, [name]);
+    if (exists)
+        return fail('插件已存在', 409, 'DUPLICATE');
+    const { lastRowId } = await d.execute(`INSERT INTO plugins (name, version, description, author, type, entry, status)
+     VALUES (?, ?, ?, ?, 'uploaded', ?, 'pending')`, [
+        name,
+        str(b.version) || '1.0.0',
+        str(b.description) || null,
+        str(b.author) || null,
+        str(b.filename) || name,
+    ]);
+    return ok({ id: lastRowId }, '插件已上传，待审核', 201);
+}
+async function initializePlugins(ctx) {
+    const d = db(ctx);
+    let created = 0;
+    for (const p of BUILTIN_PLUGINS) {
+        const exists = await d.queryOne(`SELECT id FROM plugins WHERE name = ?`, [p.name]);
+        if (!exists) {
+            await d.execute(`INSERT INTO plugins (name, version, description, author, type, entry, status, is_builtin)
+         VALUES (?, ?, ?, ?, ?, ?, 'enabled', 1)`, [p.name, p.version, p.description, p.author, p.type, p.entry]);
+            created++;
+        }
+    }
+    return ok({ created, total: BUILTIN_PLUGINS.length }, `已初始化 ${created} 个内置插件`);
+}
+async function getPlugin(ctx) {
+    const d = db(ctx);
+    const row = await d.queryOne(`SELECT * FROM plugins WHERE id = ?`, [Number(ctx.params.id)]);
+    if (!row)
+        return fail('插件不存在', 404, 'NOT_FOUND');
+    return ok(row);
+}
+async function togglePlugin(ctx) {
+    const d = db(ctx);
+    const id = Number(ctx.params.id);
+    const b = (ctx.body ?? {});
+    const current = await d.queryOne(`SELECT status FROM plugins WHERE id = ?`, [id]);
+    if (!current)
+        return fail('插件不存在', 404, 'NOT_FOUND');
+    const next = b.status !== undefined
+        ? str(b.status)
+        : current.status === 'enabled' ? 'disabled' : 'enabled';
+    await d.execute(`UPDATE plugins SET status = ?, updated_at = datetime('now') WHERE id = ?`, [next, id]);
+    return ok({ status: next }, '插件状态已更新');
+}
+async function approvePlugin(ctx) {
+    const d = db(ctx);
+    const id = Number(ctx.params.id);
+    const { changes } = await d.execute(`UPDATE plugins SET status = 'enabled', updated_at = datetime('now') WHERE id = ?`, [id]);
+    if (changes === 0)
+        return fail('插件不存在', 404, 'NOT_FOUND');
+    return ok(null, '插件已审核通过');
+}
+async function enablePluginForDevice(ctx) {
+    const d = db(ctx);
+    const { deviceId, pluginId } = ctx.params;
+    const exists = await d.queryOne(`SELECT id FROM device_plugins WHERE device_id = ? AND plugin_id = ?`, [deviceId, Number(pluginId)]);
+    if (exists) {
+        await d.execute(`UPDATE device_plugins SET enabled = 1 WHERE device_id = ? AND plugin_id = ?`, [
+            deviceId,
+            Number(pluginId),
+        ]);
+    }
+    else {
+        await d.execute(`INSERT INTO device_plugins (device_id, plugin_id, enabled) VALUES (?, ?, 1)`, [
+            deviceId,
+            Number(pluginId),
+        ]);
+    }
+    return ok(null, '已为设备启用插件');
+}
+async function disablePluginForDevice(ctx) {
+    const d = db(ctx);
+    const { deviceId, pluginId } = ctx.params;
+    const { changes } = await d.execute(`UPDATE device_plugins SET enabled = 0 WHERE device_id = ? AND plugin_id = ?`, [deviceId, Number(pluginId)]);
+    if (changes === 0)
+        return fail('未找到设备插件配置', 404, 'NOT_FOUND');
+    return ok(null, '已为设备禁用插件');
+}
+async function deletePlugin(ctx) {
+    const d = db(ctx);
+    const id = Number(ctx.params.id);
+    const p = await d.queryOne(`SELECT is_builtin FROM plugins WHERE id = ?`, [id]);
+    if (!p)
+        return fail('插件不存在', 404, 'NOT_FOUND');
+    if (p.is_builtin)
+        return fail('内置插件不能删除', 400, 'VALIDATION');
+    await d.execute(`DELETE FROM device_plugins WHERE plugin_id = ?`, [id]);
+    await d.execute(`DELETE FROM plugins WHERE id = ?`, [id]);
+    return ok(null, '插件已删除');
+}
+export const pluginRoutes = [
+    { method: 'GET', pattern: '/api/plugin', handler: getPlugins, auth: 'user' },
+    { method: 'GET', pattern: '/api/plugin/stats', handler: getPluginStats, auth: 'user' },
+    { method: 'GET', pattern: '/api/plugin/pending', handler: getPendingPlugins, auth: 'admin' },
+    { method: 'POST', pattern: '/api/plugin/external', handler: addExternalPlugin, auth: 'admin' },
+    { method: 'POST', pattern: '/api/plugin/upload', handler: uploadPlugin, auth: 'admin' },
+    { method: 'POST', pattern: '/api/plugin/initialize', handler: initializePlugins, auth: 'admin' },
+    { method: 'POST', pattern: '/api/plugin/init', handler: initializePlugins, auth: 'admin' },
+    { method: 'GET', pattern: '/api/plugin/device/:deviceId', handler: getDevicePlugins, auth: 'user' },
+    {
+        method: 'POST',
+        pattern: '/api/plugin/device/:deviceId/enable/:pluginId',
+        handler: enablePluginForDevice,
+        auth: 'admin',
+    },
+    {
+        method: 'POST',
+        pattern: '/api/plugin/device/:deviceId/disable/:pluginId',
+        handler: disablePluginForDevice,
+        auth: 'admin',
+    },
+    { method: 'POST', pattern: '/api/plugin/approve/:id', handler: approvePlugin, auth: 'admin' },
+    { method: 'PUT', pattern: '/api/plugin/:id/toggle', handler: togglePlugin, auth: 'admin' },
+    { method: 'GET', pattern: '/api/plugin/:id', handler: getPlugin, auth: 'user' },
+    { method: 'DELETE', pattern: '/api/plugin/:id', handler: deletePlugin, auth: 'admin' },
+];

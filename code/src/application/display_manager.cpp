@@ -69,7 +69,7 @@ DisplayManager::DisplayManager() {
   
   // 初始化本地缓存数据
   cachedTimeData = TimeData{0, 0, 0, 0, 0, 0, 0, "", "", ""};
-  cachedWeatherData = WeatherData{"未知", 0.0f, 0.0f, 0, 0, 0, "未知", "", 0, "", 0, 0.0f, "", 0.0f, 0, 0};
+  cachedWeatherData = WeatherData{"", 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, "未知", "", 0, "未知", 0, 0.0f, "未知", 0.0f, 0, 0};
   cachedSensorData = SensorData{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0, false, 0, false};
   cachedBatteryPercentage = 100;
   cachedBatteryVoltage = 0.0;
@@ -951,7 +951,7 @@ void DisplayManager::drawLeftPanelDefault() {
       int clockSectionHeight = leftPanelHeight * 0.35;
       int centerX = leftPanelWidth / 2;
       int centerY = (clockSectionHeight / 2) + 30;  // 位置下移
-      int radius = min(leftPanelWidth, clockSectionHeight) / 2 - 10;
+      int radius = (int)min((int)leftPanelWidth, clockSectionHeight) / 2 - 10;
       
       // 获取当前时间的时、分、秒
       int hour = 0;
@@ -1196,13 +1196,15 @@ void DisplayManager::drawDigitalClock(int x, int y, String time, String date) {
   }
 }
 
-void DisplayManager::drawAnalogClock(int x, int y, int hour, int minute, int second, int millisecond) {
+void DisplayManager::drawAnalogClock(int x, int y, int hour, int minute, int second, int millisecond, int radius) {
   if (displayDriver == nullptr) {
     return;
   }
   
-  // 时钟半径
-  int radius = height < 400 ? 40 : 60;
+  // 时钟半径（外部未指定时按屏幕高度推断）
+  if (radius <= 0) {
+    radius = height < 400 ? 40 : 60;
+  }
   
   // 绘制时钟外圆
   displayDriver->drawRect(x - radius, y - radius, radius * 2, radius * 2, GxEPD_BLACK);
@@ -2422,7 +2424,7 @@ void DisplayManager::drawTime_2_9inch() {
   }
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   // 绘制时间 (22px 粗体)
   displayDriver->drawString(0, 18, timeStr, GxEPD_BLACK, GxEPD_WHITE, 3);
@@ -2443,7 +2445,7 @@ void DisplayManager::drawDate_2_9inch() {
   TimeData time = timeManager->getTimeData();
   
   // 公历日期
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 45, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -2568,7 +2570,7 @@ void DisplayManager::drawTime_2_13inch() {
   }
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 14, timeStr, GxEPD_BLACK, GxEPD_WHITE, 3);
 }
@@ -2587,7 +2589,7 @@ void DisplayManager::drawDate_2_13inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 38, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -2707,7 +2709,7 @@ void DisplayManager::drawTime_1_54inch() {
   }
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 14, timeStr, GxEPD_BLACK, GxEPD_WHITE, 3);
 }
@@ -2726,7 +2728,7 @@ void DisplayManager::drawDate_1_54inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 40, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -2827,7 +2829,7 @@ void DisplayManager::drawLeftPanel_7_5inch() {
   auto timeManager = DependencyInjectionContainer::getInstance()->getTimeManager();
   if (timeManager) {
     TimeData time = timeManager->getTimeData();
-    String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0') + ":" + padStart(String(time.second), 2, '0');
+    String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0') + ":" + DisplayUtils::padStart(String(time.second), 2, '0');
     displayDriver->drawString(x, y, timeStr, GxEPD_BLACK, GxEPD_WHITE, 6);
   }
   
@@ -2893,7 +2895,7 @@ void DisplayManager::drawDate_7_5inch(int x, int y) {
   TimeData time = timeManager->getTimeData();
   
   // 公历日期
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   
   // 农历日期
@@ -3089,8 +3091,8 @@ void DisplayManager::drawCalendar_7_5inch(int x, int y) {
   }
   
   // 计算当月第一天是星期几和总天数
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   // 绘制日期
   int currentX = startX + firstWeekday * cellWidth;
@@ -3223,7 +3225,7 @@ void DisplayManager::drawTime_4_2inch() {
   if (!timeManager) return;
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 14, timeStr, GxEPD_BLACK, GxEPD_WHITE, 4);
 }
@@ -3238,7 +3240,7 @@ void DisplayManager::drawDate_4_2inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 50, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -3307,8 +3309,8 @@ void DisplayManager::drawCalendar_4_2inch() {
     displayDriver->drawString(startX + i * cellWidth, startY, weekdays[i], GxEPD_GRAY2, GxEPD_WHITE, 1);
   }
   
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   int currentX = startX + firstWeekday * cellWidth;
   int currentY = startY + 12;
@@ -3397,7 +3399,7 @@ void DisplayManager::drawTime_3_7inch() {
   if (!timeManager) return;
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 16, timeStr, GxEPD_BLACK, GxEPD_WHITE, 4);
 }
@@ -3412,7 +3414,7 @@ void DisplayManager::drawDate_3_7inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 55, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -3481,8 +3483,8 @@ void DisplayManager::drawCalendar_3_7inch() {
     displayDriver->drawString(startX + i * cellWidth, startY, weekdays[i], GxEPD_GRAY2, GxEPD_WHITE, 1);
   }
   
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   int currentX = startX + firstWeekday * cellWidth;
   int currentY = startY + 14;
@@ -3570,7 +3572,7 @@ void DisplayManager::drawTime_2_66inch() {
   if (!timeManager) return;
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 16, timeStr, GxEPD_BLACK, GxEPD_WHITE, 3);
 }
@@ -3585,7 +3587,7 @@ void DisplayManager::drawDate_2_66inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 42, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -3681,7 +3683,7 @@ void DisplayManager::drawTime_1_44inch() {
   if (!timeManager) return;
   
   TimeData time = timeManager->getTimeData();
-  String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0');
+  String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0');
   
   displayDriver->drawString(0, 12, timeStr, GxEPD_BLACK, GxEPD_WHITE, 3);
 }
@@ -3696,7 +3698,7 @@ void DisplayManager::drawDate_1_44inch() {
   
   TimeData time = timeManager->getTimeData();
   
-  String dateStr = padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   displayDriver->drawString(0, 38, dateStr + " " + weekStr, GxEPD_BLACK, GxEPD_WHITE, 1);
   
@@ -3801,7 +3803,7 @@ void DisplayManager::drawLeftPanel_7_3inch() {
   auto timeManager = DependencyInjectionContainer::getInstance()->getTimeManager();
   if (timeManager) {
     TimeData time = timeManager->getTimeData();
-    String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0') + ":" + padStart(String(time.second), 2, '0');
+    String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0') + ":" + DisplayUtils::padStart(String(time.second), 2, '0');
     displayDriver->drawString(x, y, timeStr, GxEPD_BLACK, GxEPD_WHITE, 8);
   }
   
@@ -3859,7 +3861,7 @@ void DisplayManager::drawDate_7_3inch(int x, int y) {
   TimeData time = timeManager->getTimeData();
   
   // 公历日期
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   
   // 农历日期
@@ -4057,7 +4059,7 @@ void DisplayManager::drawLeftPanel_6inch() {
   auto timeManager = DependencyInjectionContainer::getInstance()->getTimeManager();
   if (timeManager) {
     TimeData time = timeManager->getTimeData();
-    String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0') + ":" + padStart(String(time.second), 2, '0');
+    String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0') + ":" + DisplayUtils::padStart(String(time.second), 2, '0');
     displayDriver->drawString(x, y, timeStr, GxEPD_BLACK, GxEPD_WHITE, 6);
   }
   
@@ -4115,7 +4117,7 @@ void DisplayManager::drawDate_6inch(int x, int y) {
   TimeData time = timeManager->getTimeData();
   
   // 公历日期
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   
   // 农历日期
@@ -4313,7 +4315,7 @@ void DisplayManager::drawLeftPanel_5_83inch() {
   auto timeManager = DependencyInjectionContainer::getInstance()->getTimeManager();
   if (timeManager) {
     TimeData time = timeManager->getTimeData();
-    String timeStr = padStart(String(time.hour), 2, '0') + ":" + padStart(String(time.minute), 2, '0') + ":" + padStart(String(time.second), 2, '0');
+    String timeStr = DisplayUtils::padStart(String(time.hour), 2, '0') + ":" + DisplayUtils::padStart(String(time.minute), 2, '0') + ":" + DisplayUtils::padStart(String(time.second), 2, '0');
     displayDriver->drawString(x, y, timeStr, GxEPD_BLACK, GxEPD_WHITE, 5);
   }
   
@@ -4371,7 +4373,7 @@ void DisplayManager::drawDate_5_83inch(int x, int y) {
   TimeData time = timeManager->getTimeData();
   
   // 公历日期
-  String dateStr = String(time.year) + "-" + padStart(String(time.month), 2, '0') + "-" + padStart(String(time.day), 2, '0');
+  String dateStr = String(time.year) + "-" + DisplayUtils::padStart(String(time.month), 2, '0') + "-" + DisplayUtils::padStart(String(time.day), 2, '0');
   String weekStr = getWeekString(time.weekday);
   
   // 农历日期
@@ -4552,8 +4554,8 @@ void DisplayManager::drawCalendar_7_3inch(int x, int y) {
   }
   
   // 计算当月第一天是星期几和总天数
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   // 绘制日期
   int currentX = startX + firstWeekday * cellWidth;
@@ -4600,8 +4602,8 @@ void DisplayManager::drawCalendar_6inch(int x, int y) {
   }
   
   // 计算当月第一天是星期几和总天数
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   // 绘制日期
   int currentX = startX + firstWeekday * cellWidth;
@@ -4648,8 +4650,8 @@ void DisplayManager::drawCalendar_5_83inch(int x, int y) {
   }
   
   // 计算当月第一天是星期几和总天数
-  int firstWeekday = getFirstWeekdayOfMonth(time.year, time.month);
-  int daysInMonth = getDaysInMonth(time.year, time.month);
+  int firstWeekday = DisplayUtils::getFirstWeekdayOfMonth(time.year, time.month);
+  int daysInMonth = DisplayUtils::getDaysInMonth(time.year, time.month);
   
   // 绘制日期
   int currentX = startX + firstWeekday * cellWidth;

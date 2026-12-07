@@ -1,6 +1,6 @@
 #include "scene_manager.h"
 #if defined(ESP32)
-#include <SPIFFS.h>
+#include "../coresystem/arduino_compat_fs.h"
 #elif defined(ESP8266)
 #include <FS.h>
 #include <LittleFS.h>

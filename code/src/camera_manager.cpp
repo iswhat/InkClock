@@ -1,8 +1,21 @@
 #include "camera_manager.h"
 #include "coresystem/tf_card_manager.h"
+#include "coresystem/config.h"
+
+// 摄像头可用性：由 ENABLE_CAMERA 与板型能力决定。
+// 硬件型号宏统一在 config.h 中定义，避免未定义标识符被当作 0 而误判。
+#if ENABLE_CAMERA && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || \
+                      CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1 || \
+                      CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_CAM || \
+                      CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_PRO || \
+                      CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_PRO_S3)
+  #define CURRENT_CAMERA_AVAILABLE 1
+#else
+  #define CURRENT_CAMERA_AVAILABLE 0
+#endif
 
 // 相机库包含
-#if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+#if CURRENT_CAMERA_AVAILABLE
 #include "esp_camera.h"
 #endif
 
@@ -24,7 +37,7 @@ void CameraManager::init() {
   DEBUG_PRINTLN("初始化摄像头管理器...");
   
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     DEBUG_PRINTLN("当前硬件支持摄像头功能");
     
     currentStatus = CAMERA_STATUS_INITIALIZING;
@@ -44,7 +57,7 @@ void CameraManager::init() {
 
 void CameraManager::update() {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     if (currentStatus == CAMERA_STATUS_RECORDING) {
       // 检查录制时长
       if (millis() - recordingStartTime >= recordingDuration) {
@@ -64,7 +77,7 @@ void CameraManager::loop() {
 
 bool CameraManager::initCamera() {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     DEBUG_PRINTLN("初始化摄像头...");
     
     // 摄像头配置
@@ -123,7 +136,7 @@ bool CameraManager::initCamera() {
 
 void CameraManager::deinitCamera() {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     if (currentStatus != CAMERA_STATUS_IDLE) {
       esp_camera_deinit();
       currentStatus = CAMERA_STATUS_IDLE;
@@ -136,7 +149,7 @@ void CameraManager::setVideoQuality(VideoQuality quality) {
   currentQuality = quality;
   
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     // 根据质量设置分辨率
     sensor_t *s = esp_camera_sensor_get();
     if (s == NULL) {
@@ -162,7 +175,7 @@ void CameraManager::setVideoQuality(VideoQuality quality) {
 
 bool CameraManager::startRecording(unsigned long duration, VideoQuality quality) {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     if (currentStatus != CAMERA_STATUS_READY) {
       DEBUG_PRINTLN("摄像头未准备好");
       return false;
@@ -197,7 +210,7 @@ bool CameraManager::startRecording(unsigned long duration, VideoQuality quality)
 
 void CameraManager::stopRecording() {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     if (isRecording) {
       isRecording = false;
       currentStatus = CAMERA_STATUS_READY;
@@ -209,7 +222,7 @@ void CameraManager::stopRecording() {
 
 bool CameraManager::takePhoto() {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     if (currentStatus != CAMERA_STATUS_READY) {
       DEBUG_PRINTLN("摄像头未准备好");
       return false;
@@ -266,7 +279,7 @@ bool CameraManager::takePhoto() {
 
 bool CameraManager::decodeVideo(const char* filename) {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     DEBUG_PRINTF("解码视频文件: %s\n", filename);
     
     // 这里需要实现视频解码逻辑
@@ -281,7 +294,7 @@ bool CameraManager::decodeVideo(const char* filename) {
 
 bool CameraManager::playVideoMessage(const char* filename) {
   // 检查当前硬件是否支持摄像头
-  #if defined(ESP32) && (CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT || CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1)
+  #if CURRENT_CAMERA_AVAILABLE
     DEBUG_PRINTF("播放视频留言: %s\n", filename);
     
     // 首先解码视频文件

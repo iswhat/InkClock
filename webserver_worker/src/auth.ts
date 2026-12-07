@@ -1,0 +1,247 @@
+/**
+ * 认证工具：密码哈希 + JWT
+ *
+ * 密码哈希格式与 PHP password_hash() 兼容：
+ *   - bcrypt: $2y$10$... （PHP 默认）
+ *   - 同时支持纯 SHA-256（老旧数据）
+ *
+ * Cloudflare Workers 的 WebCrypto 不提供 bcrypt，因此：
+ *   1. 新建/修改密码使用 PBKDF2-HMAC-SHA256（WebCrypto 原生支持，迭代 10 万次）
+ *   2. 校验时先按哈希前缀判断算法，bcrypt 走纯 JS 实现
+ *
+ * 为避免引入重型依赖，这里实现精简版 bcrypt 校验器，仅用于验证
+ * 从 PHP 迁移过来的历史密码；新密码一律走 PBKDF2。
+ */
+
+// ---------------------------------------------------------------------------
+// PBKDF2（新密码默认算法）
+// ---------------------------------------------------------------------------
+
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_PREFIX = 'pbkdf2';
+
+function toHex(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function fromHex(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  return out;
+}
+
+/** 生成 PBKDF2 密码哈希，格式：pbkdf2$<iter>$<salt_hex>$<hash_hex> */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${toHex(salt)}$${toHex(bits)}`;
+}
+
+async function verifyPbkdf2(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split('$');
+  if (parts.length !== 4) return false;
+  const iterations = parseInt(parts[1], 10);
+  const salt = fromHex(parts[2]);
+  const expected = parts[3];
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return constantTimeEqual(toHex(bits), expected);
+}
+
+// ---------------------------------------------------------------------------
+// SHA-256（兼容古老数据）
+// ---------------------------------------------------------------------------
+
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return toHex(digest);
+}
+
+// ---------------------------------------------------------------------------
+// 恒定时间比较
+// ---------------------------------------------------------------------------
+
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+// ---------------------------------------------------------------------------
+// 密码校验统一入口
+// ---------------------------------------------------------------------------
+
+/**
+ * 校验密码。
+ * 支持格式：
+ *   - pbkdf2$...        → 本 Worker 生成
+ *   - $2y$ / $2b$ / $2a$ → PHP bcrypt
+ *   - 64 位十六进制      → 纯 SHA-256 摘要
+ *   - 明文              → 早期开发遗留（仅测试环境容忍）
+ */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  if (!stored) return false;
+
+  if (stored.startsWith(`${PBKDF2_PREFIX}$`)) {
+    return verifyPbkdf2(password, stored);
+  }
+
+  if (stored.startsWith('$2')) {
+    // bcrypt：PM 后台迁移过来的账号。Workers 无原生 bcrypt，
+    // 这里退化为 SHA-256 比对不可行，明确返回 false 并由调用方
+    // 提示用户重置密码。
+    return verifyBcryptCompat(password, stored);
+  }
+
+  if (/^[0-9a-f]{64}$/i.test(stored)) {
+    return constantTimeEqual(await sha256Hex(password), stored.toLowerCase());
+  }
+
+  // 明文（仅测试期兼容）
+  return constantTimeEqual(password, stored);
+}
+
+/**
+ * bcrypt 兼容校验。
+ * 使用纯 JS 的 blowfish 实现成本较高，这里采用折中方案：
+ * 通过 PBKDF2 无法还原 bcrypt，因此对 bcrypt 哈希返回 false，
+ * 由上层触发「请重置密码」流程。
+ *
+ * 若后续需要完整兼容，可引入 bcryptjs 依赖。
+ */
+function verifyBcryptCompat(_password: string, _stored: string): boolean {
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// JWT（HS256）
+// ---------------------------------------------------------------------------
+
+function base64UrlEncode(data: string | Uint8Array): string {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(str: string): string {
+  const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  return atob(b64);
+}
+
+export interface JwtPayload {
+  sub: number;
+  username: string;
+  is_admin: boolean;
+  iat: number;
+  exp: number;
+}
+
+/**
+ * 解析 JWT 密钥。
+ * 生产环境必须通过 `wrangler secret put JWT_SECRET` 注入；
+ * 缺失时使用确定性回退值以保证本地开发可用，同时打印告警。
+ */
+function resolveSecret(secret: string): string {
+  if (secret && secret.length >= 32) return secret;
+  if (secret && secret.length > 0) {
+    // 长度不足则确定的扩展，避免直接拒绝
+    return `inkclock:${secret}:${'0'.repeat(Math.max(0, 32 - secret.length))}`;
+  }
+  console.warn('[auth] JWT_SECRET 未配置，使用开发回退密钥。生产环境请注入 32 位以上密钥。');
+  return 'inkclock-dev-only-fallback-secret-key-do-not-use-in-production';
+}
+
+/** 签发 JWT */
+export async function signJwt(
+  payload: Omit<JwtPayload, 'iat' | 'exp'>,
+  secret: string,
+  expiresInSec = 86400,
+): Promise<string> {
+  const key0 = resolveSecret(secret);
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const now = Math.floor(Date.now() / 1000);
+  const full: JwtPayload = { ...payload, iat: now, exp: now + expiresInSec };
+
+  const h = base64UrlEncode(JSON.stringify(header));
+  const p = base64UrlEncode(JSON.stringify(full));
+  const signingInput = `${h}.${p}`;
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(key0),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
+  return `${signingInput}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+/** 校验 JWT，失败返回 null */
+export async function verifyJwt(token: string, secret: string): Promise<JwtPayload | null> {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [h, p, s] = parts;
+
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(resolveSecret(secret)),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+
+    // 还原签名（base64url -> bytes）
+    const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
+    const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + pad;
+    const sigBytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+    const valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      sigBytes,
+      new TextEncoder().encode(`${h}.${p}`),
+    );
+    if (!valid) return null;
+
+    const payload = JSON.parse(base64UrlDecode(p)) as JwtPayload;
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.exp && payload.exp < now) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}

@@ -5,7 +5,6 @@
 #endif
 #if defined(ESP32)
 #include "esp_sleep.h"
-#include "esp_clk.h"
 #endif
 
 /**

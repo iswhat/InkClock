@@ -1,7 +1,7 @@
 #ifndef CLOCK_DRAWER_H
 #define CLOCK_DRAWER_H
 
-#include "display_driver.h"
+#include "../../../drivers/peripherals/display_driver.h"
 #include <Arduino.h>
 
 class ClockDrawer {

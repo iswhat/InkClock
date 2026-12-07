@@ -85,6 +85,12 @@ void TimeManager::update() {
             
             // 检查月份天数
             int daysInMonth = getDaysInMonth(currentTime.year, currentTime.month);
+            if (daysInMonth <= 0) {
+              // 月份数据异常（越界），就地纠正，避免 day 被无限重置导致日期卡死
+              currentTime.month = (currentTime.month >= 1 && currentTime.month <= 12)
+                                      ? currentTime.month : 1;
+              daysInMonth = getDaysInMonth(currentTime.year, currentTime.month);
+            }
             if (currentTime.day > daysInMonth) {
               currentTime.day = 1;
               currentTime.month++;
@@ -324,17 +330,19 @@ bool TimeManager::isLeapYear(int year) {
 
 int TimeManager::getDaysInMonth(int year, int month) {
   // 获取月份天数
-  int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  
+  // 注意：非法月份返回 0（而非 30），调用方必须显式处理 0 的情况。
+  // 此前返回 30 会让 13 月等非法值参与日期进位计算，产生静默错误。
+  if (month < 1 || month > 12) {
+    return 0;
+  }
+
+  static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
   if (month == 2 && isLeapYear(year)) {
     return 29;
   }
-  
-  if (month >= 1 && month <= 12) {
-    return days[month - 1];
-  }
-  
-  return 30; // 默认值
+
+  return days[month - 1];
 }
 
 // 辅助函数：获取完整的日期时间字符串

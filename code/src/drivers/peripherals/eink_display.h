@@ -5,15 +5,20 @@
 #include "display_driver.h"
 #include "coresystem/config.h"
 
-// 尝试包含墨水屏库
-#ifdef HAVE_EINK_LIB
+// 墨水屏库
+//
+// 这里用的是 GxEPD2，不是 GxEPD。
+// 两者 API 完全不同（GxEPD2 用模板类 + setFullWindow/firstPage/nextPage，
+// GxEPD 用 GxIO_Class + GxGDEW042Z15_Class），不能混用。
+// lib_deps 里装的是 zinggjm/GxEPD2，所以这里必须包含 GxEPD2 的头文件。
+//
+// 历史问题：此处原本包含 <GxGDEW042Z15/GxGDEW042Z15.h>（GxEPD 一代），
+// 而 lib_deps 里没有这个库。因为 USE_EINK_DISPLAY 从未被定义，
+// 这段 #include 一直被跳过，编译才没报错——一旦打开门禁就会编译失败。
 #ifdef USE_EINK_DISPLAY
-#include <GxGDEW042Z15/GxGDEW042Z15.h> // 4.2寸三色墨水屏库
-#include <GxGDEW075Z09/GxGDEW075Z09.h> // 7.5寸三色墨水屏库
-#include <GxIO/GxIO_SPI/GxIO_SPI.h>
-#include <GxIO/GxIO.h>
-#include <GxFonts/GxFonts.h>
-#endif
+  #include <GxEPD2_BW.h>
+  #include <GxEPD2_3C.h>
+  #include <SPI.h>
 #endif
 
 /**
@@ -280,18 +285,22 @@ public:
   void forceFullRefresh();
   
 private:
-  // 墨水屏对象
-  #ifdef HAVE_EINK_LIB
+  // 墨水屏对象（GxEPD2 模板实例化，按 DISPLAY_TYPE 选择面板型号）
+  //
+  // GxEPD2 的构造方式与 GxEPD 完全不同：
+  //   GxEPD  : io = GxIO_Class(SPI, cs, dc, rst); display = GxGDEW042Z15_Class(io, busy);
+  //   GxEPD2 : GxEPD2_3C<GxEPD2_420c, HEIGHT> display(GxEPD2_420c(cs, dc, rst, busy));
+  // 引脚统一从 config.h 取。
   #ifdef USE_EINK_DISPLAY
-  #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
-    GxIO_Class io;              // 4.2寸墨水屏IO对象
-    GxGDEW042Z15_Class display; // 4.2寸墨水屏对象
-  #elif DISPLAY_TYPE == EINK_75_INCH
-    GxIO_Class io;              // 7.5寸墨水屏IO对象
-    GxGDEW075Z09_Class display; // 7.5寸墨水屏对象
-  #endif
-  GxFonts fonts;                // 字体对象
-  #endif
+    #if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA
+      // 4.2 寸三色（黑/白/红），UC8176，400x300
+      GxEPD2_3C<GxEPD2_420c,
+                GxEPD2_420c::HEIGHT / 2> display;
+    #elif DISPLAY_TYPE == EINK_75_INCH
+      // 7.5 寸三色（黑/白/红），640x384
+      GxEPD2_3C<GxEPD2_750c_Z08,
+                GxEPD2_750c_Z08::HEIGHT / 2> display;
+    #endif
   #endif
   
   // 显示尺寸
@@ -316,6 +325,14 @@ private:
   
   // 显示状态
   bool displayReady;             // 显示是否就绪
+
+  // 当前字号
+  //
+  // Adafruit_GFX（GxEPD2 的最终基类）把 textsize_x / textsize_y 放在
+  // protected 区，且不提供任何 getter。而 GxEPD 一代用的
+  // getTextSize()/getTextColor() 在 GxEPD2 里完全不存在。
+  // 因此这里自行记录一份，用于"临时改字号 -> 绘制 -> 恢复"的成对操作。
+  uint8_t curTextSize;
   
   // 性能统计
   unsigned long refreshCount;    // 刷新次数

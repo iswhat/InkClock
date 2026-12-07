@@ -12,9 +12,19 @@
  * 3. 在 platformio.ini 中添加库依赖
  */
 
-#include <SPIFFS.h>
-#include <WiFi.h>
-#include <HTTPClient.h>
+#include "display_manager.h"
+#if defined(ESP32)
+  #include "../coresystem/arduino_compat_fs.h"
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+#elif defined(ESP8266)
+  #include <LittleFS.h>
+  #include <ESP8266WiFi.h>
+  #include <ESP8266HTTPClient.h>
+#else
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+#endif
 
 // ========================================
 // JPEG 图片解码和绘制

@@ -126,14 +126,121 @@ typedef enum {
 #define TF_CARD_READER_TYPE TF_READER_NONE
 #define HAS_TF_CARD 0
 
+// TF 卡片选引脚（ENABLE_TF_CARD=1 时使用）
+#ifndef SD_CS
+  #define SD_CS 5
+#endif
+
+// 报警显示配置（ENABLE_ALARM_DISPLAY=1 时使用）
+#ifndef ALARM_TIMEOUT
+  #define ALARM_TIMEOUT           60000UL  // 报警自动恢复时间：60 秒
+#endif
+#ifndef ALARM_BLINK_INTERVAL
+  #define ALARM_BLINK_INTERVAL    500UL    // 报警闪烁间隔：0.5 秒
+#endif
+#ifndef ALARM_TEXT_SIZE
+  #define ALARM_TEXT_SIZE         2        // 报警文字字号
+#endif
+#ifndef ALARM_FULL_REFRESH
+  #define ALARM_FULL_REFRESH      0        // 1=全屏刷新，0=局部刷新（墨水屏更快）
+#endif
+#ifndef BLACK
+  #define BLACK 0x0000
+#endif
+#ifndef WHITE
+  #define WHITE 0xFFFF
+#endif
+
 // Display macros
+//
+// 注意：这里的取值必须用 #define，不能用裸 enum。
+// 旧 eink_driver.h 里曾是 `#if DISPLAY_TYPE == EINK_42_INCH` 这样的预处理比较，
+// 而裸 enum 的成员在预处理阶段并不存在，未定义标识符一律被当作 0，
+// 导致所有 #elif 分支的判定都失去意义（实测一个分支都没命中，
+// GxEPD 的头文件从未被包含，驱动退化成空实现）。
+#define EINK_42_INCH_HEMA   100
+#define EINK_42_INCH        101
+#define EINK_75_INCH        102
+#define LCD_DISPLAY         103
+
+// 仿真/调试用的 TFT 显示（ILI9341 等 SPI TFT）。
+// 与上面同一套编号空间，供预处理比较使用。
+#define DISPLAY_TFT_ILI9341 200
+
 typedef enum {
-    EINK_42_INCH_HEMA,
-    EINK_42_INCH,
-    EINK_75_INCH,
-    LCD_DISPLAY
+    DisplayType_EINK_42_INCH_HEMA = EINK_42_INCH_HEMA,
+    DisplayType_EINK_42_INCH      = EINK_42_INCH,
+    DisplayType_EINK_75_INCH      = EINK_75_INCH,
+    DisplayType_LCD               = LCD_DISPLAY
 } DisplayType;
-#define DISPLAY_TYPE EINK_42_INCH_HEMA
+
+// 当前使用的显示类型。默认保持与原来一致的 4.2 寸三色墨水屏。
+#ifndef DISPLAY_TYPE
+  #define DISPLAY_TYPE EINK_42_INCH_HEMA
+#endif
+
+// ============ 显示驱动选择 ============
+//
+// 由 DISPLAY_TYPE 推导出实际启用的驱动。
+// 这样做的好处：只需改 DISPLAY_TYPE 一个地方，不必在多个文件里
+// 同时维护 USE_EINK_DISPLAY / USE_TFT_DISPLAY。
+//
+// 历史教训：USE_EINK_DISPLAY 在这个宏出现之前从未被任何地方 #define，
+// 导致 eink_display.cpp 的全部真实实现都被
+// #ifdef 排除，编译进固件的是"init 返回 false、drawPixel 空函数体、
+// getWidth 恒 0"的空壳。而 matchHardware() 无条件返回 true，
+// 让自检看起来一切正常，问题被隐藏了很久。
+#if DISPLAY_TYPE == EINK_42_INCH || DISPLAY_TYPE == EINK_42_INCH_HEMA \
+    || DISPLAY_TYPE == EINK_75_INCH
+  #define USE_EINK_DISPLAY 1
+#elif DISPLAY_TYPE == DISPLAY_TFT_ILI9341
+  #define USE_TFT_DISPLAY 1
+#endif
+
+// ============ 墨水屏引脚 ============
+//
+// GDEW042Z15（4.2" 三色 400x300，UC8176）与 GDEW075Z09（7.5" 三色）共用这套接法。
+// 这些值此前散落在 eink_display.cpp 与 eink_driver.cpp 的 #ifndef 兜底里（eink_driver.cpp 已删除），
+// 且两处取值互相冲突（eink_driver.cpp 的 EINK_DC=4 实际撞上了 BUSY 引脚），
+// 现统一到这里作为唯一来源。
+#ifndef EINK_CS
+  #define EINK_CS     5
+#endif
+#ifndef EINK_DC
+  #define EINK_DC     17
+#endif
+#ifndef EINK_RST
+  #define EINK_RST    16
+#endif
+#ifndef EINK_BUSY
+  #define EINK_BUSY   4
+#endif
+
+// ============ TFT 引脚（ILI9341） ============
+//
+// 用于 Wokwi 仿真验证显示通路，也可作为真实产品的备选硬件。
+// Wokwi 的 wokwi-ili9341 部件按以下接线时，仿真可直接出画面。
+#ifndef TFT_CS
+  #define TFT_CS      15
+#endif
+#ifndef TFT_DC
+  #define TFT_DC      27
+#endif
+#ifndef TFT_RST
+  #define TFT_RST     -1   // -1 表示与 ESP32 复位共用
+#endif
+#ifndef TFT_MOSI
+  #define TFT_MOSI    23
+#endif
+#ifndef TFT_MISO
+  #define TFT_MISO    19
+#endif
+#ifndef TFT_SCLK
+  #define TFT_SCLK    18
+#endif
+#ifndef TFT_BL
+  #define TFT_BL      -1   // 背光，-1 表示常亮
+#endif
 
 // Sensor macros
 #define ENABLE_DHT22 0
@@ -160,22 +267,22 @@ typedef enum {
 #define ENABLE_BMP388 0
 
 // Hardware module macros
-#define ENABLE_TF_CARD 0
+#define ENABLE_TF_CARD 1
 #define ENABLE_CAMERA_GC0308 0
 #define ENABLE_CAMERA_OV2640 0
 #define ENABLE_CAMERA_OV5640 0
 #define ENABLE_CAMERA_ESP32_CAM 0
 
 // Feature macros
-#define ENABLE_FONT 0
-#define ENABLE_AUDIO 0
+#define ENABLE_FONT 1
+#define ENABLE_AUDIO 1
 #define ENABLE_TEXT_MESSAGE 1
 #define ENABLE_VIDEO_MESSAGE 0
 #define ENABLE_TEMPERATURE_HUMIDITY_DISPLAY 0
 #define ENABLE_FIRMWARE 1
 #define ENABLE_VOICE_MESSAGE 0
 #define ENABLE_MOTION_SAVING 0
-#define ENABLE_BLUETOOTH 1
+#define ENABLE_BLUETOOTH 0
 #define ENABLE_WEBCLIENT 1
 #define ENABLE_FIRE_ALARM 0
 #define ENABLE_LIGHT_SAVING 0
@@ -183,6 +290,48 @@ typedef enum {
 #define ENABLE_TOUCH 0
 #define ENABLE_GAS_ALARM 0
 #define ENABLE_WIFI 1
+
+// 与 main.cpp 条件编译保持一致的附加功能开关（统一在 config.h 管理，避免重复定义）
+#define ENABLE_CAMERA 1
+#define ENABLE_STOCK 1
+#define ENABLE_MESSAGE 1
+#define ENABLE_SCENE 1
+#define ENABLE_IPV6 1
+#define ENABLE_TF_CARD_MANAGEMENT 1
+#define ENABLE_ALARM_DISPLAY 1
+
+// ============ 硬件型号标识 ============
+// 注意：这些宏必须始终有定义。若某个标识符未定义，预处理器会按 0 参与比较，
+// 出现 "0 == 0" 恒真，进而选错分支（曾导致非 S3 平台误包含 esp_camera.h）。
+#define HARDWARE_MODEL_ESP32_C3_DEFAULT    1
+#define HARDWARE_MODEL_ESP32_S3_DEFAULT    2
+#define HARDWARE_MODEL_ESP32_S3_WROOM_1    3
+#define HARDWARE_MODEL_ESP32_C6_DEFAULT    4
+#define HARDWARE_MODEL_ESP32_C6_CUSTOM     5
+#define HARDWARE_MODEL_ESP32_S2_DEFAULT    6
+#define HARDWARE_MODEL_ESP32_WROOM_32      7
+#define HARDWARE_MODEL_ESP32_S3_PRO        8
+#define HARDWARE_MODEL_ESP32_C3_SUPERMINI  9
+#define HARDWARE_MODEL_ESP32_PRO_S3        10
+#define HARDWARE_MODEL_ESP32_CAM           11
+
+// 当前目标板型：由 PlatformIO 构建宏自动推导
+#ifndef CURRENT_HARDWARE_MODEL
+  #if defined(CONFIG_IDF_TARGET_ESP32C3)
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_C3_DEFAULT
+  #elif defined(CONFIG_IDF_TARGET_ESP32C6)
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_C6_DEFAULT
+  #elif defined(CONFIG_IDF_TARGET_ESP32S2)
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_S2_DEFAULT
+  #elif defined(CONFIG_IDF_TARGET_ESP32S3)
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_S3_DEFAULT
+  #elif defined(ARDUINO_ARCH_ESP8266)
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_WROOM_32
+  #else
+    // 经典 ESP32（esp32dev / wroom-32）
+    #define CURRENT_HARDWARE_MODEL HARDWARE_MODEL_ESP32_WROOM_32
+  #endif
+#endif
 
 // Power management macros
 #define LOW_POWER_MODE_ENABLED 0
@@ -254,7 +403,11 @@ typedef enum {
 #endif
 
 #ifndef WEB_SERVER_DEFAULT_PASSWORD
-  #define WEB_SERVER_DEFAULT_PASSWORD "admin123"  // TODO: 首次启动后应强制修改
+  // 安全说明：此处不再是可用的默认密码。
+  // 首次启动时由 WebServerManager 生成设备唯一的随机密码，
+  // 显示在设备屏幕 / 串口日志中，并置 forceChange 标记要求首次登录后修改。
+  // 保留此宏仅为兼容旧配置读取路径，其值为空即表示"尚未初始化"。
+  #define WEB_SERVER_DEFAULT_PASSWORD ""
 #endif
 
 // API 密钥占位符（应从配置文件或环境变量读取）

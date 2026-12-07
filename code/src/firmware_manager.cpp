@@ -21,8 +21,6 @@
 #include <ArduinoJson.h>
 #ifdef ESP32
 #include <mbedtls/md.h>
-#include <mbedtls/md5.h>
-#include <mbedtls/sha256.h>
 #elif ESP8266
 #include <ESP8266WiFi.h>
 #include <md5.h>

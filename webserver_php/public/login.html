@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InkClock 登录</title>
+    <!-- PWA 相关标签 -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#4CAF50">
+    <meta name="description" content="InkClock 智能设备管理系统">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="InkClock">
+    <!-- iOS 图标 -->
+    <link rel="apple-touch-icon" href="/adminlte/img/AdminLTELogo.png">
+    <link rel="icon" href="/adminlte/img/AdminLTELogo.png" type="image/png">
+    <!-- 预加载关键资源 -->
+    <link rel="preload" href="adminlte/css/adminlte.min.css" as="style">
+    <link rel="preload" href="adminlte/plugins/jquery/jquery.min.js" as="script">
+    <!-- AdminLTE CSS -->
+    <link rel="stylesheet" href="adminlte/css/adminlte.min.css">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 移动端适配CSS -->
+    <link rel="stylesheet" href="css/mobile-adaptation.css">
+    <!-- 自定义CSS -->
+    <style>
+        body {
+            background-color: #f5f5f5;
+        }
+        .login-box {
+            margin-top: 100px;
+        }
+        .login-logo {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+        .login-logo a {
+            color: #333;
+            text-decoration: none;
+        }
+        .login-card-body {
+            padding: 30px;
+        }
+        .login-box-msg {
+            margin-bottom: 20px;
+            font-size: 16px;
+        }
+        .btn-primary {
+            background-color: #4CAF50;
+            border-color: #4CAF50;
+        }
+        .btn-primary:hover {
+            background-color: #45a049;
+            border-color: #45a049;
+        }
+        .alert {
+            margin-top: 20px;
+        }
+        
+        /* 移动端优化 */
+        @media (max-width: 768px) {
+            .login-box {
+                margin-top: 50px;
+                width: 90%;
+                max-width: 400px;
+            }
+            .login-card-body {
+                padding: 20px;
+            }
+            .login-logo {
+                font-size: 20px;
+            }
+            .login-box-msg {
+                font-size: 14px;
+                margin-bottom: 15px;
+            }
+            .input-group {
+                margin-bottom: 15px;
+            }
+            .form-control {
+                padding: 10px;
+                font-size: 14px;
+            }
+            .btn-primary {
+                padding: 10px;
+                font-size: 14px;
+            }
+            .social-auth-links {
+                margin-top: 20px;
+            }
+            .social-auth-links a {
+                padding: 10px;
+                font-size: 14px;
+            }
+        }
+        
+        /* 小屏幕设备优化 */
+        @media (max-width: 320px) {
+            .login-box {
+                margin-top: 30px;
+                width: 95%;
+            }
+            .login-card-body {
+                padding: 15px;
+            }
+            .login-logo {
+                font-size: 18px;
+            }
+            .login-box-msg {
+                font-size: 13px;
+            }
+        }
+    </style>
+</head>
+<body class="hold-transition login-page">
+    <div class="login-box">
+        <div class="login-logo">
+            <a href="/">InkClock <b>管理系统</b></a>
+        </div>
+        <!-- /.login-logo -->
+        <div class="card">
+            <div class="card-body login-card-body">
+                <p class="login-box-msg">请登录以开始您的会话</p>
+
+                <form id="login-form">
+                    <div class="input-group mb-3">
+                        <input type="text" class="form-control" id="login-username" placeholder="用户名/邮箱">
+                        <div class="input-group-append">
+                            <div class="input-group-text">
+                                <span class="fas fa-user"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="input-group mb-3">
+                        <input type="password" class="form-control" id="login-password" placeholder="密码">
+                        <div class="input-group-append">
+                            <div class="input-group-text">
+                                <span class="fas fa-lock"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-8">
+                            <div class="icheck-primary">
+                                <input type="checkbox" id="remember">
+                                <label for="remember">
+                                    记住我
+                                </label>
+                            </div>
+                        </div>
+                        <!-- /.col -->
+                        <div class="col-4">
+                            <button type="submit" class="btn btn-primary btn-block">登录</button>
+                        </div>
+                        <!-- /.col -->
+                    </div>
+                </form>
+
+                <div class="social-auth-links text-center mb-3">
+                    <p>- 或 -</p>
+                    <a href="register.html" class="btn btn-block btn-secondary">
+                        <i class="fas fa-user-plus mr-2"></i> 注册新账户
+                    </a>
+                </div>
+                <!-- /.social-auth-links -->
+
+                <a href="forgot-password.html" class="text-center">忘记密码?</a>
+            </div>
+            <!-- /.login-card-body -->
+        </div>
+    </div>
+    <!-- /.login-box -->
+
+    <!-- jQuery -->
+    <script src="js/security.js"></script>
+    <script src="adminlte/plugins/jquery/jquery.min.js"></script>
+    <!-- Bootstrap 4 -->
+    <script src="adminlte/plugins/bootstrap/js/bootstrap.min.js"></script>
+    <!-- AdminLTE App -->
+    <script src="adminlte/js/adminlte.min.js"></script>
+    <!-- 登录脚本 -->
+    <script>
+        // 表单验证函数
+        function validateForm() {
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value;
+            
+            // 清除之前的错误提示
+            clearErrors();
+            
+            let isValid = true;
+            
+            // 验证用户名/邮箱
+            if (!username) {
+                showFieldError('login-username', '用户名/邮箱不能为空');
+                isValid = false;
+            } else if (!isValidUsernameOrEmail(username)) {
+                showFieldError('login-username', '请输入有效的用户名或邮箱地址');
+                isValid = false;
+            }
+            
+            // 验证密码
+            if (!password) {
+                showFieldError('login-password', '密码不能为空');
+                isValid = false;
+            } else if (password.length < 6) {
+                showFieldError('login-password', '密码长度至少为6位');
+                isValid = false;
+            }
+            
+            return isValid;
+        }
+        
+        // 验证用户名或邮箱格式
+        function isValidUsernameOrEmail(value) {
+            // 邮箱格式验证
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (emailRegex.test(value)) {
+                return true;
+            }
+            
+            // 用户名格式验证（字母、数字、下划线，长度3-20）
+            const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+            return usernameRegex.test(value);
+        }
+        
+        // 显示字段错误
+        function showFieldError(fieldId, message) {
+            const field = document.getElementById(fieldId);
+            const parent = field.closest('.input-group');
+            
+            // 添加错误样式
+            parent.classList.add('has-error');
+            
+            // 创建错误提示元素
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'text-danger text-sm mt-1';
+            errorDiv.textContent = message;
+            errorDiv.id = fieldId + '-error';
+            
+            parent.parentNode.appendChild(errorDiv);
+        }
+        
+        // 清除所有错误提示
+        function clearErrors() {
+            const errorElements = document.querySelectorAll('.text-danger');
+            errorElements.forEach(el => el.remove());
+            
+            const inputGroups = document.querySelectorAll('.input-group');
+            inputGroups.forEach(group => group.classList.remove('has-error'));
+        }
+        
+        // 显示加载状态
+        function showLoading() {
+            const submitButton = document.querySelector('button[type="submit"]');
+            submitButton.disabled = true;
+            submitButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 登录中...';
+        }
+        
+        // 隐藏加载状态
+        function hideLoading() {
+            const submitButton = document.querySelector('button[type="submit"]');
+            submitButton.disabled = false;
+            submitButton.innerHTML = '登录';
+        }
+        
+        // 表单提交处理
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            // 验证表单
+            if (!validateForm()) {
+                return;
+            }
+            
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value;
+            
+            try {
+                // 显示加载状态
+                showLoading();
+                
+                const response = await fetch('/api/user/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ username, password })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    // 保存用户信息到本地存储，使用服务器返回的完整信息
+                    const userInfo = {
+                        id: data.data.user_id,
+                        username: data.data.username,
+                        email: data.data.email,
+                        api_key: data.data.api_key,
+                        role: data.data.role
+                    };
+                    localStorage.setItem('user', JSON.stringify(userInfo));
+                    localStorage.setItem('token', data.data.api_key);
+                    
+                    // 跳转到仪表盘
+                    window.location.href = 'dashboard.html';
+                } else {
+                    showAlert('登录失败', data.error || '用户名或密码错误', 'danger');
+                }
+            } catch (error) {
+                showAlert('错误', '登录失败，请检查网络连接后重试', 'danger');
+                console.error('登录错误:', error);
+            } finally {
+                // 隐藏加载状态
+                hideLoading();
+            }
+        });
+        
+        // 输入框焦点事件，清除错误提示
+        document.getElementById('login-username').addEventListener('focus', clearErrors);
+        document.getElementById('login-password').addEventListener('focus', clearErrors);
+        
+        function showAlert(title, message, type) {
+            // 移除现有的alert
+            const existingAlert = document.querySelector('.alert');
+            if (existingAlert) {
+                existingAlert.remove();
+            }
+            
+            // 创建新的alert
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type} alert-dismissible`;
+            alertDiv.innerHTML = `
+                <h5><i class="icon fas fa-${type === 'danger' ? 'ban' : 'check'}"></i> ${esc(title)}!</h5>
+                ${esc(message)}
+                <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            `;
+            
+            // 添加到页面
+            const loginCardBody = document.querySelector('.login-card-body');
+            loginCardBody.appendChild(alertDiv);
+        }
+    </script>
+    
+    <!-- Service Worker 注册 -->
+    <script>
+        // 注册 Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js')
+                    .then((registration) => {
+                        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+                    })
+                    .catch((error) => {
+                        console.log('ServiceWorker registration failed: ', error);
+                    });
+            });
+        }
+        
+        // 监听网络状态变化
+        window.addEventListener('online', () => {
+            console.log('网络已连接');
+        });
+        
+        window.addEventListener('offline', () => {
+            console.log('网络已断开');
+            // 显示离线提示
+            const offlineToast = document.createElement('div');
+            offlineToast.style.position = 'fixed';
+            offlineToast.style.bottom = '20px';
+            offlineToast.style.right = '20px';
+            offlineToast.style.backgroundColor = '#ff6b6b';
+            offlineToast.style.color = 'white';
+            offlineToast.style.padding = '12px 20px';
+            offlineToast.style.borderRadius = '5px';
+            offlineToast.style.boxShadow = '0 2px 10px rgba(0,0,0,0.2)';
+            offlineToast.style.zIndex = '9999';
+            offlineToast.innerHTML = '<i class="fas fa-wifi-slash"></i> 您当前处于离线状态';
+            offlineToast.id = 'offline-toast';
+            
+            // 移除已存在的提示
+            const existingToast = document.getElementById('offline-toast');
+            if (existingToast) {
+                existingToast.remove();
+            }
+            
+            document.body.appendChild(offlineToast);
+            
+            // 3秒后自动消失
+            setTimeout(() => {
+                offlineToast.remove();
+            }, 3000);
+        });
+    </script>
+</body>
+</html>

@@ -1,5 +1,10 @@
 #include "memory_pool.h"
 
+// 显式包含：millis() 的声明来源。
+// 此前依赖包含链间接引入，独立编译（或包含链变动）时会报
+// "'millis' was not declared in this scope"。
+#include <Arduino.h>
+
 // 静态成员初始化
 MemoryPool* MemoryPool::instance = nullptr;
 

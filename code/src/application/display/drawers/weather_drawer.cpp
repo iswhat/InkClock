@@ -1,4 +1,5 @@
 #include "weather_drawer.h"
+#include "../../../coresystem/gxepd_colors.h"
 
 void WeatherDrawer::drawWeather(IDisplayDriver* driver, int x, int y, String city, String temp, String condition, String humidity, String wind, int height) {
     if (driver == nullptr) {

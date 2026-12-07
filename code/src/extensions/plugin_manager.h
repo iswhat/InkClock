@@ -1,5 +1,5 @@
-#ifndef PLUGIN_MANAGER_H
-#define PLUGIN_MANAGER_H
+#ifndef EXTENSIONS_PLUGIN_MANAGER_H
+#define EXTENSIONS_PLUGIN_MANAGER_H
 
 #include <Arduino.h>
 #include "../coresystem/config.h"
@@ -123,4 +123,4 @@ private:
   bool deinitPlugin(int index);
 };
 
-#endif // PLUGIN_MANAGER_H
+#endif // EXTENSIONS_PLUGIN_MANAGER_H

@@ -4,9 +4,9 @@
 #include <string>
 #include <functional>
 
-class NetworkManager {
+class CoreNetworkManager {
 public:
-    static NetworkManager& getInstance();
+    static CoreNetworkManager& getInstance();
     
     bool initialize();
     void update();
@@ -36,11 +36,11 @@ public:
     bool sendWebSocketMessage(const std::string& message);
     
 private:
-    NetworkManager();
-    ~NetworkManager();
+    CoreNetworkManager();
+    ~CoreNetworkManager();
     
-    NetworkManager(const NetworkManager&) = delete;
-    NetworkManager& operator=(const NetworkManager&) = delete;
+    CoreNetworkManager(const CoreNetworkManager&) = delete;
+    CoreNetworkManager& operator=(const CoreNetworkManager&) = delete;
     
     struct Impl;
     Impl* impl;

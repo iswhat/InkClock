@@ -3,6 +3,13 @@
 
 #include "base_sensor_driver.h"
 
+// MQ 系列气体传感器的预热窗口。
+// 真实器件加热收敛通常需要 2-5 分钟，期间读数偏高不可信。
+// 这里取 180 秒作为"读数可信"的门限，仅用于数据质量标注，不阻塞任何流程。
+#ifndef MQ_WARMUP_MS
+#define MQ_WARMUP_MS 180000UL
+#endif
+
 /**
  * @brief 基础MQ系列气体传感器驱动类
  * 
@@ -24,6 +31,13 @@ protected:
   int historyValues[10];
   int historyIndex;
   bool historyInitialized;
+
+  // 预热状态（非阻塞）
+  // MQ 系列真实加热收敛需要数分钟，但该过程在运行期自然完成，
+  // 不应阻塞启动。这里只记录起始时间，由 isWarmedUp() 判定。
+  int baselineSample;            ///< 上电基线采样
+  unsigned long warmupStartMs;   ///< 预热计时起点
+  bool warmupDone;               ///< 预热窗口是否已结束
   
 public:
   /**
@@ -34,7 +48,8 @@ public:
   BaseMQSensorDriver(const String& typeName) : BaseSensorDriver(), 
     typeName(typeName), threshold(512), pin(-1), 
     r0(10000.0), rLoad(10000.0), calibrationFactor(1.0),
-    temperature(25.0), humidity(50.0), historyIndex(0), historyInitialized(false) {
+    temperature(25.0), humidity(50.0), historyIndex(0), historyInitialized(false),
+    baselineSample(0), warmupStartMs(0), warmupDone(false) {
     // 初始化历史数据
     for (int i = 0; i < 10; i++) {
       historyValues[i] = 0;
@@ -70,26 +85,42 @@ public:
       threshold = this->config.gasThreshold;
     }
     
-    // 预热传感器
-    Serial.printf("%s气体传感器预热中...\n", typeName.c_str());
-    for (int i = 0; i < 30; i++) {
-      analogRead(pin); // 读取值以预热
-      delay(1000);
-      if (i % 10 == 0) {
-        Serial.printf("预热进度: %d%%\n", (i/30)*100);
-      }
-    }
-    
-    // 初始化历史数据
+    // 预热传感器。
+    //
+    // 原实现为 for(30) { analogRead(); delay(1000); }，单个 MQ 传感器就要
+    // 阻塞 30 秒；MQ-2/MQ-5/MQ-135 三个串行注册时会连续卡住 90 秒，
+    // 把 coreSystem->init()（含 scanDevices）整体拖死，表现为开机卡在扫描阶段。
+    //
+    // 真实硬件里 MQ 系列确实需要长时间加热才稳定，但那属于「运行期的收敛过程」，
+    // 不应该阻塞启动。这里改为：建立基线采样 + 记录开始时间，
+    // 由 isWarmedUp() 在运行期判断是否已过预热窗口，读数在预热完成前标记为不可信。
+    baselineSample = analogRead(pin);
+    warmupStartMs = millis();
+    warmupDone = false;
+
+    // 初始化历史数据（10 次快速采样，共约 50ms，用于抑制瞬时噪声）
     for (int i = 0; i < 10; i++) {
       historyValues[i] = analogRead(pin);
-      delay(100);
+      delay(5);
     }
     historyInitialized = true;
-    
-    Serial.printf("%s气体传感器初始化成功，引脚: %d，阈值: %d\n", typeName.c_str(), pin, threshold);
-    
+
+    Serial.printf("%s气体传感器初始化完成，引脚: %d，阈值: %d（预热在后台进行）\n",
+                  typeName.c_str(), pin, threshold);
+
     return true;
+  }
+
+  /// 预热是否已完成。预热窗口内读数不可信，上层应据此标注数据质量。
+  bool isWarmedUp() const {
+    return warmupDone || (millis() - warmupStartMs) >= MQ_WARMUP_MS;
+  }
+
+  /// 当前预热进度百分比（0-100）。
+  int getWarmupProgress() const {
+    unsigned long elapsed = millis() - warmupStartMs;
+    if (elapsed >= MQ_WARMUP_MS) return 100;
+    return (int)((elapsed * 100UL) / MQ_WARMUP_MS);
   }
   
   /**

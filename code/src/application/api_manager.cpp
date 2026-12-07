@@ -107,8 +107,48 @@ void APIManager::init() {
     DEBUG_PRINTLN(lunarCacheTime / 1000);
 }
 
-ApiResponse APIManager::sendRequest(const ApiRequest& request) {
-    // 创建响应对象
+/**
+ * @brief 把 ApiRequest.headers 中的自定义头写入 HTTPClient
+ *
+ * 格式约定：多个头用换行或 '&' 分隔，每项为 "Key: Value"。
+ * 例："X-API-Key: abc123\nAccept: application/json"
+ */
+static void applyCustomHeaders(HTTPClient* httpClient, const String& headers) {
+    if (httpClient == nullptr || headers.length() == 0) {
+        return;
+    }
+
+    String buf = headers;
+    buf.replace("\r", "");
+    buf.replace("&", "\n");
+
+    int pos = 0;
+    while (pos < (int)buf.length()) {
+        int nl = buf.indexOf('\n', pos);
+        String line = (nl == -1) ? buf.substring(pos) : buf.substring(pos, nl);
+        line.trim();
+
+        if (line.length() > 0) {
+            int colon = line.indexOf(':');
+            if (colon > 0) {
+                String key = line.substring(0, colon);
+                String value = line.substring(colon + 1);
+                key.trim();
+                value.trim();
+                if (key.length() > 0) {
+                    httpClient->addHeader(key, value);
+                }
+            }
+        }
+
+        if (nl == -1) {
+            break;
+        }
+        pos = nl + 1;
+    }
+}
+
+ApiResponse APIManager::sendRequest(const ApiRequest& request) {    // 创建响应对象
     ApiResponse response;
     response.timestamp = millis();
     response.status = API_STATUS_ERROR;
@@ -183,6 +223,7 @@ ApiResponse APIManager::sendRequest(const ApiRequest& request) {
                 delay(retryDelay);
                 continue;
             }
+            applyCustomHeaders(httpClient, request.headers);
             httpCode = httpClient->GET();
         } else if (request.method.equalsIgnoreCase("POST")) {
             if (!httpClient->begin(*wifiClient, fullUrl)) {
@@ -194,6 +235,7 @@ ApiResponse APIManager::sendRequest(const ApiRequest& request) {
                 continue;
             }
             httpClient->addHeader("Content-Type", "application/json");
+            applyCustomHeaders(httpClient, request.headers);
             httpCode = httpClient->POST(request.body);
         } else {
             response.error = "不支持的请求方法：" + request.method;
@@ -406,7 +448,7 @@ void APIManager::saveCache(const String& key, const ApiResponse& response, unsig
     CacheItem item;
     item.value = response.response;
     item.expireTime = millis() + cacheTime;
-    item.type = request.type;  // 使用请求的类型而非硬编码
+    item.type = API_TYPE_CUSTOM;  // 默认API类型
     
     // 添加到缓存（会自动覆盖已存在的键)
     cache[key] = item;

@@ -1,0 +1,139 @@
+#ifndef MODULE_WRAPPERS_H
+#define MODULE_WRAPPERS_H
+
+/**
+ * @file module_wrappers.h
+ * @brief 功能模块包装器集中定义
+ *
+ * 背景：这些包装器原先直接定义在 main.cpp 中，导致其它编译单元
+ * （如 web_server.cpp）只能拿到前向声明，无法调用 getXxxManager()。
+ * 集中到独立头文件后，任何模块都可以安全地访问具体类型。
+ */
+
+#include <Arduino.h>
+#include "config.h"
+#include "coresystem/module_registry.h"
+
+#if ENABLE_MESSAGE
+  #include "application/message_manager.h"
+#endif
+
+#if ENABLE_STOCK
+  #include "application/stock_manager.h"
+#endif
+
+#if ENABLE_SCENE
+  #include "application/scene_manager.h"
+#endif
+
+#if ENABLE_MESSAGE
+/**
+ * @brief 消息模块包装器
+ */
+class MessageModuleWrapper : public IModule {
+public:
+    MessageModuleWrapper() : messageManager() {}
+
+    void init() override {
+        messageManager.init();
+    }
+
+    void loop() override {
+        messageManager.loop();
+    }
+
+    String getName() const override {
+        return "MessageManager";
+    }
+
+    ModuleType getModuleType() const override {
+        return MODULE_TYPE_MESSAGE;
+    }
+
+    bool shouldRun() const override {
+        return true;
+    }
+
+    MessageManager& getMessageManager() {
+        return messageManager;
+    }
+
+private:
+    MessageManager messageManager;
+};
+#endif // ENABLE_MESSAGE
+
+#if ENABLE_SCENE
+/**
+ * @brief 场景模块包装器
+ */
+class SceneModuleWrapper : public IModule {public:
+    SceneModuleWrapper() : sceneManager() {}
+
+    void init() override {
+        sceneManager.init();
+    }
+
+    void loop() override {
+        sceneManager.loop();
+    }
+
+    String getName() const override {
+        return "SceneManager";
+    }
+
+    ModuleType getModuleType() const override {
+        return MODULE_TYPE_SCENE;
+    }
+
+    bool shouldRun() const override {
+        return true;
+    }
+
+    SceneManager& getSceneManager() {
+        return sceneManager;
+    }
+
+private:
+    SceneManager sceneManager;
+};
+#endif // ENABLE_SCENE
+
+#if ENABLE_STOCK
+/**
+ * @brief 股票模块包装器
+ */
+class StockModuleWrapper : public IModule {
+public:
+    StockModuleWrapper() : stockManager() {}
+
+    void init() override {
+        stockManager.init();
+    }
+
+    void loop() override {
+        stockManager.loop();
+    }
+
+    String getName() const override {
+        return "StockManager";
+    }
+
+    ModuleType getModuleType() const override {
+        return MODULE_TYPE_STOCK;
+    }
+
+    bool shouldRun() const override {
+        return true;
+    }
+
+    StockManager& getStockManager() {
+        return stockManager;
+    }
+
+private:
+    StockManager stockManager;
+};
+#endif // ENABLE_STOCK
+
+#endif // MODULE_WRAPPERS_H
