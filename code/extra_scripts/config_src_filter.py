@@ -93,4 +93,71 @@ def build_filter():
     return filters
 
 
-env.Replace(PROJECT_SRC_FILTER=build_filter())
+# ---------------------------------------------------------------------------
+# 屏型 UI 文件裁剪
+# ---------------------------------------------------------------------------
+#
+# display_manager.cpp 里 2419 行是 12 种屏型的绘制代码，每台设备只用一种。
+# 拆分后每个屏型一个文件，这里按当前构建的屏幕尺寸只放行对应的那个。
+#
+# 注意区分两件事：
+#   - 「屏幕多大」决定用哪套绘制坐标（400x300 的界面画在什么介质上都一样）
+#   - 「什么介质」决定用哪个驱动（EINK / TFT / 虚拟）
+# 所以这里按尺寸推导，不看 DISPLAY_TYPE 的介质部分。
+
+# 尺寸 -> UI 宏名与源文件
+UI_SIZES = {
+    "800x480": ("INKCLOCK_UI_7_5INCH", "application/display_ui_7_5inch.cpp"),
+    "400x300": ("INKCLOCK_UI_4_2INCH", "application/display_ui_4_2inch.cpp"),
+    "480x280": ("INKCLOCK_UI_3_7INCH", "application/display_ui_3_7inch.cpp"),
+    "296x128": ("INKCLOCK_UI_2_9INCH", "application/display_ui_2_9inch.cpp"),
+    "296x152": ("INKCLOCK_UI_2_66INCH", "application/display_ui_2_66inch.cpp"),
+    "250x122": ("INKCLOCK_UI_2_13INCH", "application/display_ui_2_13inch.cpp"),
+    "200x200": ("INKCLOCK_UI_1_54INCH", "application/display_ui_1_54inch.cpp"),
+    "128x128": ("INKCLOCK_UI_1_44INCH", "application/display_ui_1_44inch.cpp"),
+    "80x128":  ("INKCLOCK_UI_1_02INCH", "application/display_ui_1_02inch.cpp"),
+    "1448x1072": ("INKCLOCK_UI_6INCH", "application/display_ui_6inch.cpp"),
+    "960x640": ("INKCLOCK_UI_7_3INCH", "application/display_ui_7_3inch.cpp"),
+    "600x448": ("INKCLOCK_UI_5_83INCH", "application/display_ui_5_83inch.cpp"),
+}
+
+
+def current_ui_size():
+    """
+    取当前构建的屏幕尺寸。
+
+    优先用平台配置里显式指定的 INKCLOCK_SCREEN，其次按 env 名推断。
+    虚拟显示固定 400x300（见 virtual_display.h 的 VDISPLAY_WIDTH/HEIGHT）。
+    """
+    explicit = env.GetProjectOption("custom_screen_size", "")
+    if explicit:
+        return explicit.strip()
+
+    name = env.subst("$PIOENV")
+    if name == "esp32-virt":
+        return "400x300"
+    # 其余环境以 4.2 寸为主力配置；接不同面板时在 env 里加
+    # custom_screen_size = 800x480 即可，无需改脚本。
+    return "400x300"
+
+
+def ui_filter_and_flags():
+    size = current_ui_size()
+    if size not in UI_SIZES:
+        print("[src_filter] 未知屏幕尺寸 %r，保留全部 UI 文件" % size)
+        return [], []
+
+    macro, keep = UI_SIZES[size]
+    drop = [f for k, (m, f) in UI_SIZES.items() if k != size]
+    flags = ["-D%s=1" % macro]
+
+    print("[src_filter] 屏幕 %s -> 保留 %s，排除其余 %d 个 UI 文件"
+          % (size, keep, len(drop)))
+    return drop, flags
+
+
+UI_DROP, UI_FLAGS = ui_filter_and_flags()
+
+_filters = build_filter() + ["-<%s>" % f.replace("\\", "/") for f in UI_DROP]
+env.Replace(PROJECT_SRC_FILTER=_filters)
+env.Append(BUILD_FLAGS=UI_FLAGS)
