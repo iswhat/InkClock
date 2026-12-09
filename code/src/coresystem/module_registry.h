@@ -82,6 +82,22 @@ public:
   virtual bool shouldRun() const {
     return false; // 默认不运行，需要运行的模块重写此方法返回true
   }
+
+  // 模块类型的稳定标识。
+  //
+  // 为什么需要它：
+  //   编译选项是 -fno-rtti，typeid / dynamic_cast 都不可用；
+  //   而 ModuleRegistry::getModule<T>() 原先对所有模块做
+  //   static_cast<T*>——static_cast 不校验真实类型，
+  //   只要指针非空就"成功"，于是永远返回列表里的第一个模块，
+  //   再被当成任意类型使用。注册多个模块后这是彻底的未定义行为。
+  //
+  //   这里改为比较类型标记的地址：每个 wrapper 覆写本方法，
+  //   返回自己那个 staticTypeTag() 的地址。同一类型在所有编译
+  //   单元里共享同一个静态局部变量（inline 成员函数的函数级
+  //   static 只有一个实例），所以地址比较等价于类型比较，
+  //   且不需要 RTTI。
+  virtual const void* moduleTypeTag() const { return nullptr; }
 };
 
 // 通用模块包装器模板类，用于减少重复代码
@@ -205,13 +221,17 @@ public:
   // 获取模块
   template <typename T>
   T* getModule() {
+    // 按类型标记比对，而不是"指针非空就当成功"。
+    // 原实现会对第一个已加载模块做 static_cast<T*> 并直接返回，
+    // 类型不符时调用其虚函数等于在错误对象上操作。
+    const void* want = T::staticTypeTag();
+    if (want == nullptr) {
+      return nullptr;
+    }
     for (auto& module : modules) {
-      if (module.loaded && module.enabled) {
-        // 使用static_cast替代dynamic_cast，因为编译选项是-fno-rtti
-        T* castedModule = static_cast<T*>(module.modulePtr);
-        if (castedModule) {
-          return castedModule;
-        }
+      if (module.loaded && module.enabled && module.modulePtr != nullptr &&
+          static_cast<IModule*>(module.modulePtr)->moduleTypeTag() == want) {
+        return static_cast<T*>(module.modulePtr);
       }
     }
     return nullptr;

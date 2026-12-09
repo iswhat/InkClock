@@ -45,6 +45,12 @@ public:
     String getName() const override {
         return "MessageManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
 
     ModuleType getModuleType() const override {
         return MODULE_TYPE_MESSAGE;
@@ -80,6 +86,12 @@ class SceneModuleWrapper : public IModule {public:
 
     String getName() const override {
         return "SceneManager";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
 
     ModuleType getModuleType() const override {
@@ -117,6 +129,12 @@ public:
 
     String getName() const override {
         return "StockManager";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
 
     ModuleType getModuleType() const override {

@@ -30,6 +30,9 @@
 #endif
 #ifdef USE_TFT_DISPLAY
   #include "drivers/peripherals/tft_display.h"
+#if defined(INKCLOCK_VIRTUAL_DISPLAY)
+#include "drivers/peripherals/virtual_display.h"
+#endif
 #endif
 #include "application/wifi_manager.h"
 #include "application/time_manager.h"
@@ -48,6 +51,7 @@
 #include "coresystem/performance_monitor.h"
 #include "coresystem/storage_manager.h"
 #include "coresystem/error_handling.h"
+#include "coresystem/network_manager.h"
 #include <memory>  // 添加智能指针支持
 #include "coresystem/module_registry.h"  // 添加模块注册表支持
 
@@ -145,6 +149,90 @@
 // Security: Use smart pointer instead of raw pointer to prevent memory leaks and dangling pointers
 std::unique_ptr<ModuleRegistry> moduleRegistry;
 
+// ---------------------------------------------------------------------------
+// 核心管理器实例
+//
+// 这些管理器此前只作为各 ModuleWrapper 的私有成员存在，而 ModuleWrapper 需要
+// 模块注册表才能被创建。注册表默认关闭时它们从未被构造，DependencyInjection
+// 容器也就永远取不到实例 —— 而 DisplayManager 的每个绘制函数都以
+//     auto timeManager = ...->getTimeManager();
+//     if (!timeManager) return;
+// 开头，于是整屏一帧都画不出来（表现为"能启动、能打印完成、屏幕全白"）。
+//
+// 这里显式持有实例并注册进 DI 容器，使显示链路不再依赖模块注册表。
+// ---------------------------------------------------------------------------
+// 统一加 g_ 前缀：工程里另有若干同名全局*指针*（如 scene_manager.cpp
+// 的 SensorManager* sensorManager），同名会让链接期符号直接冲突。
+TimeManager g_timeManager;
+LunarManager g_lunarManager;
+WeatherManager g_weatherManager;
+SensorManager g_sensorManager;
+PowerManager g_powerManager;
+MessageManager g_messageManager;
+
+/**
+ * @brief 把管理器实例注册进依赖注入容器
+ *
+ * 必须在任何 getXxxManager() 调用之前执行。
+ * 原工程从未调用 registerInstance()/registerFactory()，容器恒空，
+ * 这是"设备能跑但屏幕上什么都没有"的根本原因。
+ */
+void registerDependencyInjection() {
+  DependencyInjectionContainer* di = DependencyInjectionContainer::getInstance();
+  if (di == nullptr) {
+    Serial.println("错误：依赖注入容器创建失败");
+    return;
+  }
+
+  di->registerInstance(&g_timeManager, String("TimeManager"));
+  di->registerInstance(&g_lunarManager, String("LunarManager"));
+  di->registerInstance(&g_weatherManager, String("WeatherManager"));
+  di->registerInstance(&g_sensorManager, String("SensorManager"));
+  di->registerInstance(&g_powerManager, String("PowerManager"));
+  di->registerInstance(&g_messageManager, String("MessageManager"));
+
+  // 单例类型：通过各自的 getInstance() 取得已有实例
+  ConfigManager* cfg = ConfigManager::getInstance();
+  if (cfg != nullptr) {
+    di->registerInstance(cfg, String("ConfigManager"));
+  }
+  ErrorHandlingManager* err = ErrorHandlingManager::getInstance();
+  if (err != nullptr) {
+    di->registerInstance(err, String("ErrorHandlingManager"));
+  }
+  di->registerInstance(&CoreNetworkManager::getInstance(),
+                       String("CoreNetworkManager"));
+
+  Serial.println("依赖注入容器注册完成");
+}
+
+/**
+ * @brief 初始化显示链路所依赖的核心管理器
+ *
+ * 这些 init() 原本只在 ModuleWrapper::init() 里调用，而 ModuleWrapper 依赖
+ * 模块注册表。注册表关闭时 init() 一次都没执行，时间/天气/传感器数据为空，
+ * 即使绘制分支进入了也只会画出空白骨架。
+ *
+ * 用静态标志保证幂等：将来打开 INKCLOCK_ENABLE_MODULE_REGISTRY 时，
+ * 模块层再调一次 init() 也不会重复注册中断/定时器。
+ */
+void initCoreManagers() {
+  static bool initialized = false;
+  if (initialized) {
+    return;
+  }
+  initialized = true;
+
+  g_powerManager.init();
+  g_timeManager.init();
+  g_lunarManager.init();
+  g_weatherManager.init();
+  g_sensorManager.init();
+  g_messageManager.init();
+
+  Serial.println("核心管理器初始化完成");
+}
+
 // 模块获取辅助函数
 template <typename T>
 T* getModule() {
@@ -178,6 +266,12 @@ T* getModule() {
     
     String getName() const override {
       return "AudioManager";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
     
     ModuleType getModuleType() const override {
@@ -217,6 +311,12 @@ T* getModule() {
     String getName() const override {
       return "BluetoothManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_BLUETOOTH;
@@ -250,6 +350,12 @@ T* getModule() {
     
     String getName() const override {
       return "CameraManager";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
     
     ModuleType getModuleType() const override {
@@ -293,6 +399,12 @@ T* getModule() {
     String getName() const override {
       return "PluginManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_PLUGIN;
@@ -326,6 +438,12 @@ T* getModule() {
     
     String getName() const override {
       return "WebClient";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
     
     ModuleType getModuleType() const override {
@@ -361,6 +479,12 @@ T* getModule() {
     String getName() const override {
       return "FontManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_FONT;
@@ -387,6 +511,12 @@ T* getModule() {
     
     String getName() const override {
       return "FirmwareManager";
+    }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
     }
     
     ModuleType getModuleType() const override {
@@ -422,6 +552,12 @@ T* getModule() {
     String getName() const override {
       return "TouchManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_TOUCH;
@@ -456,6 +592,12 @@ class DisplayModuleWrapper : public IModule {
     String getName() const override {
       return "DisplayManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_DISPLAY;
@@ -483,6 +625,12 @@ public:
   
   String getName() const override {
     return "WiFiManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -516,6 +664,12 @@ public:
   String getName() const override {
     return "TimeManager";
   }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
+  }
   
   ModuleType getModuleType() const override {
     return MODULE_TYPE_TIME;
@@ -547,6 +701,12 @@ public:
   
   String getName() const override {
     return "LunarManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -580,6 +740,12 @@ public:
   String getName() const override {
     return "WeatherManager";
   }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
+  }
   
   ModuleType getModuleType() const override {
     return MODULE_TYPE_WEATHER;
@@ -611,6 +777,12 @@ public:
   
   String getName() const override {
     return "SensorManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -644,6 +816,12 @@ public:
   String getName() const override {
     return "ButtonManager";
   }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
+  }
   
   ModuleType getModuleType() const override {
     return MODULE_TYPE_BUTTON;
@@ -675,6 +853,12 @@ public:
   
   String getName() const override {
     return "FeedbackManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -714,6 +898,12 @@ class PowerModuleWrapper : public IModule {
     String getName() const override {
       return "PowerManager";
     }
+    // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+    const void* moduleTypeTag() const override { return staticTypeTag(); }
+    static const void* staticTypeTag() {
+      static const char tag = 0;
+      return &tag;
+    }
     
     ModuleType getModuleType() const override {
       return MODULE_TYPE_POWER;
@@ -724,11 +914,15 @@ class PowerModuleWrapper : public IModule {
     }
     
     PowerManager& getPowerManager() {
-      static PowerManager* powerManager = nullptr;
-      if (!powerManager) {
-        powerManager = DependencyInjectionContainer::getInstance()->getPowerManager();
+      // 容器取不到时回退到全局实例，避免 return *nullptr 直接崩溃。
+      static PowerManager* cached = nullptr;
+      if (cached == nullptr) {
+        cached = DependencyInjectionContainer::getInstance()->getPowerManager();
+        if (cached == nullptr) {
+          cached = &g_powerManager;
+        }
       }
-      return *powerManager;
+      return *cached;
     }
 };
 
@@ -746,6 +940,12 @@ public:
   
   String getName() const override {
     return "WebServerManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -779,6 +979,12 @@ public:
   String getName() const override {
     return "APIManager";
   }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
+  }
   
   ModuleType getModuleType() const override {
     return MODULE_TYPE_API;
@@ -806,6 +1012,12 @@ public:
   
   String getName() const override {
     return "GeoManager";
+  }
+  // 类型标记：地址等价于类型（无 RTTI，见 IModule::moduleTypeTag）
+  const void* moduleTypeTag() const override { return staticTypeTag(); }
+  static const void* staticTypeTag() {
+    static const char tag = 0;
+    return &tag;
   }
   
   ModuleType getModuleType() const override {
@@ -969,12 +1181,26 @@ void initSystem() {
   }
 }
 
-// 注册硬件驱动
+#if defined(INKCLOCK_VIRTUAL_DISPLAY)
+// 虚拟显示实例的裸指针。
+//
+// 注册表里存的是 IDisplayDriver*，但帧缓冲导出（pollDump）是
+// 虚拟驱动特有的能力，不属于通用接口。为了不污染 IDisplayDriver，
+// 这里单独持有具体类型的指针，主循环直接调它。
+static VirtualDisplay* g_virtualDisplay = nullptr;
+#endif
+
 void registerHardwareDrivers() {
   Serial.println("注册硬件驱动...");
   
-  // 注册显示驱动：DISPLAY_TYPE 决定编译进来的是哪一个
-  #ifdef USE_EINK_DISPLAY
+  // 注册显示驱动：DISPLAY_TYPE 决定编译进来的是哪一个。
+  // 虚拟显示优先级最高——它用于在没有硬件（或没有仿真器屏幕模型）的
+  // 环境里验证 display_manager 的绘制逻辑。
+  #if defined(INKCLOCK_VIRTUAL_DISPLAY)
+    Serial.println("显示驱动: 虚拟 (内存帧缓冲)");
+    g_virtualDisplay = new VirtualDisplay();
+    DriverRegistry::getInstance()->registerDisplayDriver(g_virtualDisplay);
+  #elif defined(USE_EINK_DISPLAY)
     Serial.println("显示驱动: 墨水屏 (GxEPD2)");
     registerDisplayDriver<EinkDisplay>();
   #elif defined(USE_TFT_DISPLAY)
@@ -1059,15 +1285,47 @@ void initDisplaySystem() {
   }
 
   // 获取显示模块并设置显示驱动
-  auto displayModule = getModule<DisplayModuleWrapper>();
+  // 显示模块直接持有实例。
+  // 模块注册表默认关闭（原因见 registerModules() 的注释），
+  // 所以这里不能依赖 getModule<DisplayModuleWrapper>()。
+  // 显示子系统本身是链接干净的，独立创建即可工作。
+  static DisplayModuleWrapper* displayModule = nullptr;
+  if (displayModule == nullptr) {
+    displayModule = new DisplayModuleWrapper();
+  }
   if (displayModule) {
     // 设置显示驱动（displayDriver的所有权转移给displayManager）
     displayModule->getDisplayManager().setDisplayDriver(displayDriver);
     
     // 初始化显示管理器，显示启动画面
     displayModule->init();
-    displayModule->getDisplayManager().showSplashScreen();
-    Serial.println("显示管理器初始化完成");
+    if (displayModule->getDisplayManager().getDisplayDriver() == nullptr) {
+      Serial.println("错误：显示管理器未接管显示驱动");
+    } else {
+      displayModule->getDisplayManager().showSplashScreen();
+      Serial.println("显示管理器初始化完成");
+
+#if defined(INKCLOCK_VDISP_MAINSCREEN)
+      // 启动画面之后立刻绘制一次主界面。
+      // 目的：在没有传感器数据、没有网络、没有模块层的环境里，
+      // 单独验证 display_manager 的布局与绘制逻辑本身是否正确。
+      // 数据为空时界面应该是"空白骨架"，但框架、分隔线、
+      // 时间/日期/天气/传感器的占位区域必须出现在正确位置。
+      // 先把启动画面导出成独立的一帧。
+      //
+      // pollDump() 是按"上一次绘制到现在"导出的，如果这里不插一次，
+      // 启动画面会一直留在帧缓冲里，被随后 updateDisplay() 的部分覆盖，
+      // 最终导出的图上就会看到"启动画面文字叠在主界面中间"这种重影。
+      // 真机上看不出这个问题（墨水屏是整屏刷新），但它会污染仿真验证结果。
+      if (g_virtualDisplay != nullptr) {
+        g_virtualDisplay->pollDump();
+      }
+
+      Serial.println("[vd] 绘制主界面 (updateDisplay)");
+      displayModule->getDisplayManager().updateDisplay();
+      Serial.println("[vd] 主界面绘制完成");
+#endif
+    }
   }
 }
 
@@ -1438,6 +1696,108 @@ void updateInitialData() {
   }
 }
 
+// 注册所有功能模块。
+//
+// 背景（这是本工程最严重的一处缺陷）：
+//   原实现一次 registerModule() 都没调用过，ModuleRegistry 的 modules
+//   列表恒为空，所有 getModule<T>() 一律返回 nullptr。
+//   于是 initInputDevices / initLocalModules / initNetworkModules /
+//   initDisplaySystem 里那些 `if (module)` 全部落空——
+//   设备能启动、能持续打印日志，但所有功能模块（显示、按键、场景、
+//   消息、传感器…）从未生效。屏幕永远是白的，原因就在这里，
+//   与仿真器有没有屏幕模型无关。
+//
+// 注册顺序即初始化顺序：先电源与显示，再本地交互，
+// 最后才是网络相关，避免网络模块先于 WiFi 栈就绪。
+void registerModules() {
+  // 默认关闭：模块层目前**无法链接**，不是一个开关的问题。
+  //
+  // 实测（esp32-virt 链接阶段）暴露的缺失符号：
+  //   PowerManager::updatePowerState()     声明于 coresystem/power_manager.h，
+  //                                        全工程无实现
+  //   PluginManager::loadPlugins/updateURLPlugin/unregisterPlugin(String)
+  //                                        声明于 extensions/plugin_manager.h，
+  //                                        该头**没有任何 .cpp**；
+  //                                        而 coresystem/plugin_manager.cpp
+  //                                        实现的是另一套同名 API（ODR 冲突）
+  //   timeManager / messageManager / apiManager
+  //                                        各管理器内部 extern 引用的全局实例，
+  //                                        从未定义（模块化改造的遗留）
+  //
+  // 所以打开这段不是"启用功能"，而是"暴露一批未实现接口"。
+  // 要真正启用，得先把上述全局引用改成 getModule<T>() 查询，
+  // 并统一 PluginManager 的两套 API——那是独立的一次重构。
+#if INKCLOCK_ENABLE_MODULE_REGISTRY
+  ModuleRegistry* reg = ModuleRegistry::getInstance();
+  int n = 0;
+
+  // 基础设施：电源、显示、按键、反馈
+  reg->registerModule<PowerModuleWrapper>();      n++;
+  reg->registerModule<DisplayModuleWrapper>();    n++;
+  reg->registerModule<ButtonModuleWrapper>();     n++;
+  reg->registerModule<FeedbackModuleWrapper>();   n++;
+
+  // 数据与服务
+  reg->registerModule<SensorModuleWrapper>();     n++;
+  reg->registerModule<TimeModuleWrapper>();       n++;
+  reg->registerModule<LunarModuleWrapper>();      n++;
+  reg->registerModule<WeatherModuleWrapper>();    n++;
+  reg->registerModule<GeoModuleWrapper>();        n++;
+
+  // 网络与对外接口
+  reg->registerModule<WiFiModuleWrapper>();       n++;
+  reg->registerModule<APIModuleWrapper>();        n++;
+  reg->registerModule<WebServerModuleWrapper>();  n++;
+
+  // 以下 wrapper 的类定义本身就在 #if 里（见文件上方各 class），
+  // 宏关闭时类型根本不存在，注册也必须同条件，
+  // 否则编译报 "not declared in this scope"。
+#if ENABLE_WEBCLIENT
+  reg->registerModule<WebClientModuleWrapper>();  n++;
+#endif
+#if ENABLE_FIRMWARE
+  reg->registerModule<FirmwareModuleWrapper>();   n++;
+#endif
+#if ENABLE_TOUCH
+  reg->registerModule<TouchModuleWrapper>();      n++;
+#endif
+#if ENABLE_BLUETOOTH
+  reg->registerModule<BluetoothModuleWrapper>();  n++;
+#endif
+#if ENABLE_AUDIO
+  reg->registerModule<AudioModuleWrapper>();      n++;
+#endif
+#if ENABLE_MESSAGE
+  reg->registerModule<MessageModuleWrapper>();    n++;
+#endif
+#if ENABLE_SCENE
+  reg->registerModule<SceneModuleWrapper>();      n++;
+#endif
+#if ENABLE_STOCK
+  reg->registerModule<StockModuleWrapper>();      n++;
+#endif
+  // 插件模块暂不注册：
+  //   extensions/plugin_manager.h 声明了一整套 PluginManager API
+  //   （loadPlugins / updateURLPlugin / registerURLPlugin …），
+  //   但全工程没有对应的 .cpp 实现；真正有实现的
+  //   coresystem/plugin_manager.cpp 是**另一套同名 API**
+  //   （scanPlugins / initializeAll / updateAll …），两者同名同类，
+  //   构成 ODR 冲突。一旦实例化 PluginModuleWrapper，
+  //   链接器就会要求 extensions 那套的符号，直接报一堆
+  //   undefined reference。这里先不注册，待插件子系统统一后再开。
+#if ENABLE_FONT
+  reg->registerModule<FontModuleWrapper>();       n++;
+#endif
+#if ENABLE_CAMERA
+  reg->registerModule<CameraModuleWrapper>();     n++;
+#endif
+
+  Serial.printf("模块注册完成: %d 个\n", n);
+#else
+  Serial.println("模块注册已跳过（INKCLOCK_ENABLE_MODULE_REGISTRY=0）");
+#endif
+}
+
 void setup() {
   // 串口必须最先初始化。
   // 原实现只在 initSystem() 里调用 Serial.begin()，而 initSystem() 仅在
@@ -1468,6 +1828,14 @@ void setup() {
   Serial.printf("[BOOT] moduleRegistry ready: %d\n", moduleRegistry ? 1 : 0);
 #endif
 
+  // 模块注册必须早于任何 getModule<T>()。
+  // 原实现从未调用 registerModule()，注册表恒空，所有模块形同不存在。
+  registerModules();
+
+  // 依赖注入注册必须早于任何 getXxxManager()。
+  // 原实现全工程零调用 registerInstance()，容器恒空，显示链路全部空转。
+  registerDependencyInjection();
+
   // 驱动注册必须早于 coreSystem->init()。
   // coreSystem->init() 内部会调用 driverRegistry->scanDevices()，
   // 而原实现只在"核心系统初始化失败"的安全模式分支里注册驱动，
@@ -1487,10 +1855,14 @@ void setup() {
     // 安全模式下只初始化必要功能
     initSystem();
     registerHardwareDrivers();
+    initCoreManagers();
     initDisplaySystem();
     return;
   }
   
+  // 核心管理器必须在显示初始化之前完成 init()，否则界面只有空白骨架。
+  initCoreManagers();
+
   // 初始化应用层模块
   initInputDevices();
   initLocalModules();
@@ -1517,6 +1889,16 @@ void setup() {
  * 3. 定期更新数据
  */
 void loop() {
+
+#if defined(INKCLOCK_VIRTUAL_DISPLAY)
+  // 把虚拟显示的帧缓冲导出到串口。
+  // 放在 loop 开头，保证每轮都检查；实际导出由 update() 触发，
+  // 只有画面真正变化时才写串口。
+  if (g_virtualDisplay != nullptr) {
+    g_virtualDisplay->pollDump();
+  }
+#endif
+
   static unsigned long lastWatchdogReset = 0;
   static const unsigned long WATCHDOG_TIMEOUT = 60000; // 看门狗超时时间，60秒
   

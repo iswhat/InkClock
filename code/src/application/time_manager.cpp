@@ -26,6 +26,7 @@ TimeManager::TimeManager() {
   timeUpdated = false;
   lastUpdate = 0;
   calculationPrecision = 3; // 默认最高精度
+  ntpBound = false;         // UDP 端口未绑定，首次发 NTP 请求时再绑定
   
   // 订阅时间更新事件
   EVENT_SUBSCRIBE(EVENT_TIME_UPDATED, [this](EventType type, std::shared_ptr<EventData> data) {
@@ -40,10 +41,17 @@ TimeManager::~TimeManager() {
 
 void TimeManager::init() {
   DEBUG_PRINTLN("初始化时间管理器...");
-  
-  // 初始化UDP客户端
-  ntpUDP.begin(NTP_PORT);
-  
+
+  // 这里**不**绑定 UDP 端口。
+  //
+  // 原实现在 init() 里无条件 ntpUDP.begin(NTP_PORT)：NetworkUDP::begin()
+  // 在底层没有可用网络接口时会解引用空的网络对象，直接
+  // "LoadProhibited" 复位——设备在联网之前就死在初始化阶段。
+  // 且 update() 本身已经有 "只在 WiFi 连接时更新时间" 的判断，
+  // 说明设计意图就是按需联网，那么绑定端口同样应当按需做。
+  // 真正的绑定在 updateNTPTime() 首次请求前完成（见 ntpBound 标志）。
+  ntpBound = false;
+
   DEBUG_PRINTLN("时间管理器初始化完成");
 }
 
@@ -196,6 +204,17 @@ bool TimeManager::sendNTPRequest(const char* serverName) {
   packetBuffer[14]  = 49;
   packetBuffer[15]  = 52;
   
+  // 首次发请求前才绑定本地端口。
+  // 未联网时 begin() 会崩溃，而此处已通过 hostByName() 确认 DNS 可用，
+  // 说明网络栈已就绪，绑定是安全的。
+  if (!ntpBound) {
+    if (!ntpUDP.begin(NTP_PORT)) {
+      DEBUG_PRINTLN("NTP: 绑定本地端口失败");
+      return false;
+    }
+    ntpBound = true;
+  }
+
   ntpUDP.beginPacket(ntpServerIP, NTP_PORT);
   ntpUDP.write(packetBuffer, NTP_PACKET_SIZE);
   ntpUDP.endPacket();

@@ -48,7 +48,7 @@ bool RE200BDriver::readData(SensorData& data) {
   }
   
   // 读取模拟值
-  int analogValue = analogRead(config.pin);
+  int analogValue = platformAnalogRead(config.pin);
   
   // 判断是否检测到人体
   bool motionDetected = (analogValue > threshold);
@@ -116,13 +116,14 @@ SensorConfig RE200BDriver::getConfig() const {
  * @return 是否匹配成功
  */
 bool RE200BDriver::matchHardware() {
-  // 尝试读取模拟值来判断传感器是否存在
-  // 由于RE200B是模拟传感器，我们可以通过读取一个默认引脚来检查
-  int defaultPin = 34; // ESP32的默认模拟输入引脚
-  pinMode(defaultPin, INPUT);
-  int value = analogRead(defaultPin);
-  
-  // RE200B传感器在没有检测到人体时应该返回一个稳定的低值
-  // 这里我们简单地返回true，因为RE200B是模拟传感器，很难通过软件检测其存在
+  // 原实现先 pinMode(34) + platformAnalogRead(34)，然后无条件 return true：
+  // 读到的值从未被使用，这段代码没有任何判别作用，只有副作用。
+  //
+  // 而在没有 ADC 外设的环境里（QEMU 仿真、无 ADC 模型的分析仪），
+  // analogRead 最终走到 adc_oneshot_read() ->
+  // adc_oneshot_ll_get_event() 的忙等，触发
+  // "Interrupt wdt timeout on CPU1" 复位，设备在注册驱动阶段直接重启。
+  //
+  // RE200B 是否可用只能靠 init()/readData() 判断，matchHardware() 恒真。
   return true;
 }

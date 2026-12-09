@@ -142,6 +142,11 @@ private:
   // 更新标志
   unsigned long lastUpdate;
   bool dataUpdated;
+
+  // 驱动注册事件去抖标志。
+  // 驱动注册事件每来一次就同步全量重扫是 O(N^2)，且重扫会调用各驱动的
+  // matchHardware()。这里只置标志，真正的重检测合并到 update() 里做一次。
+  bool sensorDriversChanged;
   
   // 校准偏移量
   float tempOffset;

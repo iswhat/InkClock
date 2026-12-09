@@ -32,6 +32,9 @@ public:
 private:
   // NTP客户端
   WiFiUDP ntpUDP;
+  // UDP 端口是否已绑定。绑定推迟到真正要发 NTP 请求时做：
+  // 未联网时 NetworkUDP::begin() 会解引用空网络对象并崩溃。
+  bool ntpBound;
   
   // 当前时间
   TimeData currentTime;

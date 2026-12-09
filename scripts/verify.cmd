@@ -82,7 +82,7 @@ goto :eof
 :run_php
 echo.
 echo [3/6] PHP syntax check (all files)
-powershell -NoProfile -Command "$e=0;$n=0; Get-ChildItem -Recurse -Filter *.php webserver | ForEach-Object { $n++; $r = & tools\php\php.exe -l $_.FullName 2>&1; if ($r -notmatch 'No syntax errors') { $e++; Write-Output ('FAIL: ' + $_.FullName) } }; Write-Output ('  php files=' + $n + ' errors=' + $e); if ($e -gt 0) { exit 1 }"
+powershell -NoProfile -Command "$e=0;$n=0; Get-ChildItem -Recurse -Filter *.php webserver_php | ForEach-Object { $n++; $r = & tools\php\php.exe -l $_.FullName 2>&1; if ($r -notmatch 'No syntax errors') { $e++; Write-Output ('FAIL: ' + $_.FullName) } }; Write-Output ('  php files=' + $n + ' errors=' + $e); if ($e -gt 0) { exit 1 }"
 if errorlevel 1 ( echo   ^>^> PHP SYNTAX FAILED & set FAILED=1 ) else ( echo   ^>^> php OK )
 goto :eof
 

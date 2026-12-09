@@ -26,6 +26,23 @@ DisplayManager::DisplayManager() {
   height = 0;
   leftPanelWidth = 0;
   rightPanelWidth = 0;
+
+  // LayoutConfig 是裸 struct（成员都无默认值），而 currentLayout 是普通类成员，
+  // 不显式初始化就是未定义值。后果很隐蔽：
+  //   - screenSize 是垃圾枚举值，drawLeftPanel() 的 switch 落到随机分支，
+  //     每台设备跑出来的布局都不一样，甚至走了完全错误的屏型绘制函数；
+  //   - leftPanelRatio 是垃圾浮点，leftPanelWidth 算出离谱的宽度；
+  //   - showBorders 为真时还会多画一圈本不该有的分割线。
+  // 这里给出确定的默认值：4.2 寸横屏、左右 45% / 55% 分栏、无边框。
+  // 真正的屏型会在 init() 里按驱动实际尺寸覆盖（见 syncScreenSizeFromDriver）。
+  currentLayout.mode = LAYOUT_MODE_STANDARD;
+  currentLayout.leftPanelRatio = 0.45f;
+  currentLayout.rightPanelRatio = 0.55f;
+  currentLayout.fontSize = 1;
+  currentLayout.spacing = 2;
+  currentLayout.showBorders = false;
+  currentLayout.orientation = ORIENTATION_HORIZONTAL;
+  currentLayout.screenSize = SCREEN_SIZE_4_2_INCH;
   lastMessageCount = 0;
   lastBatteryPercentage = 100;
   lastTemperature = 0.0;
@@ -44,6 +61,7 @@ DisplayManager::DisplayManager() {
   lastMessageUpdateTime = 0;
   lastCalendarUpdateTime = 0;
   lastFullRefreshTime = 0;
+  firstDrawPending = true;   // 首屏必须无条件整屏绘制一次
   
   // 初始化报警显示相关变量
   alarmShowing = false;
@@ -190,7 +208,16 @@ bool DisplayManager::init() {
   // 获取屏幕尺寸
   width = displayDriver->getWidth();
   height = displayDriver->getHeight();
-  
+
+  // 按驱动上报的真实像素尺寸选定屏型与分栏比例。
+  //
+  // 原实现完全没有这一步：setScreenSize() 在整个工程里只被 getNextScreenSize()
+  // 自己调用，页面永远看到的是构造函数里的默认值（修复前甚至是垃圾值）。
+  // 结果是"接 4.2 寸屏、按别的尺寸坐标画"这类错配，界面完全错位。
+  // 以驱动尺寸为准，因为驱动最清楚自己接的是什么面板。
+  syncScreenSizeFromDriver();
+  applyLayout();
+
   // 使用布局管理器计算布局
   layoutManager->calculateLayout(width, height, leftPanelWidth, rightPanelWidth);
   
@@ -268,7 +295,15 @@ void DisplayManager::updateDisplay() {
   int refreshMultiplier = isLowPowerMode ? 6 : 1; // 低功耗模式下刷新间隔延长6倍
   
   // 检查是否需要刷新
-  if (powerManager && !powerManager->shouldUpdateDisplay()) {
+  //
+  // 首屏例外：PowerManager 的 shouldUpdateDisplay() 是"按刷新间隔节流"，
+  // 而它在构造时就把 lastDisplayUpdateTime 设成了 millis()，正常间隔
+  // 是 60000ms。启动阶段 updateDisplay() 只过了几百毫秒就调用，
+  // 于是这里恒返 false 直接退出 —— 屏幕永远停在启动画面上，
+  // 主界面一帧都没画过（表现为"日志说绘制完成，但帧缓冲全白"）。
+  //
+  // 首屏必须无条件放行：设备上电后第一件该做的事就是把完整界面显示出来。
+  if (!firstDrawPending && powerManager && !powerManager->shouldUpdateDisplay()) {
     return;
   }
   
@@ -347,7 +382,10 @@ void DisplayManager::updateDisplay() {
   }
   
   // 7. 检查是否需要全屏刷新（每天至少一次或内容变化较大时）
-  if (currentTime - lastFullRefreshTime >= FULL_REFRESH_INTERVAL || // 每天一次
+  //    首屏例外：启动时各内容都没有「变化量」，若按变化驱动会一直不画，
+  //    导致设备上电后长时间白屏。首帧无条件整屏绘制一次。
+  if (firstDrawPending ||
+      currentTime - lastFullRefreshTime >= FULL_REFRESH_INTERVAL || // 每天一次
       (needLeftPanelRefresh && needRightPanelRefresh && isLowPowerMode)) {
     needFullRefresh = true;
     lastFullRefreshTime = currentTime;
@@ -362,9 +400,22 @@ void DisplayManager::updateDisplay() {
   // 执行刷新
   if (needFullRefresh) {
     // 全屏刷新
-    DEBUG_PRINTLN("Performing full display refresh");
+    Serial.printf("[layout] full refresh: screenSize=%d %dx%d leftPanelWidth=%d\n",
+                  (int)currentLayout.screenSize, (int)width, (int)height,
+                  (int)leftPanelWidth);
+    firstDrawPending = false;
     drawLeftPanel();
-    drawRightPanel();
+    // 只有"分栏型"屏型才需要单独画右栏。
+    //
+    // 工程里存在两套并行的绘制体系：
+    //   A. drawUI_<尺寸>()      —— 一次画完整屏（4.2 寸及以下都是这种）
+    //   B. drawLeftPanel() + drawRightPanel() —— 左右分栏各画各的
+    // 原先无条件两者都调，于是一屏被画两遍：drawUI_4_2inch() 已经画好
+    // 日历，drawRightPanelDefault() 又在同一片区域铺白重画"日历页面 /
+    // 功能待实现"这种占位内容，把真实界面盖掉一半。
+    if (usesSplitPanel()) {
+      drawRightPanel();
+    }
     displayDriver->update();
   } else {
     // 更精细的局部刷新
@@ -853,11 +904,33 @@ void DisplayManager::clearScreen() {
   displayDriver->clear();
 }
 
+/**
+ * @brief 当前屏型是否使用"左右分栏"绘制体系
+ *
+ * 4.2 寸及以下走 drawUI_<尺寸>() 整屏自绘，右栏已经包含在里面，
+ * 再调一次 drawRightPanel() 就是重复绘制、互相覆盖。
+ * 只有 7.5 / 7.3 / 6 / 5.83 寸这几个大屏型是真正的分栏实现。
+ */
+bool DisplayManager::usesSplitPanel() const {
+  switch (currentLayout.screenSize) {
+    case SCREEN_SIZE_7_5_INCH:
+    case SCREEN_SIZE_7_3_INCH:
+    case SCREEN_SIZE_6_INCH:
+    case SCREEN_SIZE_5_83_INCH:
+      return true;
+    default:
+      return false;
+  }
+}
+
 void DisplayManager::drawLeftPanel() {
   if (displayDriver == nullptr) {
     return;
   }
-  
+
+  Serial.printf("[layout] drawLeftPanel screenSize=%d\n",
+                (int)currentLayout.screenSize);
+
   switch (currentLayout.screenSize) {
     case SCREEN_SIZE_2_9_INCH:
       drawUI_2_9inch();
@@ -2203,6 +2276,53 @@ void DisplayManager::getNextScreenSize() {
   }
 }
 
+/**
+ * @brief 按显示驱动上报的像素尺寸反推屏型
+ *
+ * 屏型枚举与像素尺寸一一对应（见 display_manager.h 中 ScreenSize 的注释）。
+ * 这里用"宽高完全匹配才认"的方式判断，避免把 400x300 的屏误判成别的尺寸；
+ * 匹配不到时保持现有值，不做猜测。
+ */
+void DisplayManager::syncScreenSizeFromDriver() {
+  if (displayDriver == nullptr) {
+    return;
+  }
+
+  const uint16_t w = displayDriver->getWidth();
+  const uint16_t h = displayDriver->getHeight();
+
+  struct SizeMap {
+    uint16_t w;
+    uint16_t h;
+    ScreenSize size;
+  };
+  static const SizeMap kMap[] = {
+    {800, 480, SCREEN_SIZE_7_5_INCH},
+    {400, 300, SCREEN_SIZE_4_2_INCH},
+    {480, 280, SCREEN_SIZE_3_7_INCH},
+    {296, 128, SCREEN_SIZE_2_9_INCH},
+    {296, 152, SCREEN_SIZE_2_66_INCH},
+    {250, 122, SCREEN_SIZE_2_13_INCH},
+    {200, 200, SCREEN_SIZE_1_54_INCH},
+    {128, 128, SCREEN_SIZE_1_44_INCH},
+    {80, 128, SCREEN_SIZE_1_02_INCH},
+  };
+
+  for (const SizeMap& m : kMap) {
+    if (w == m.w && h == m.h) {
+      currentLayout.screenSize = m.size;
+      // 用 Serial 而不是 DEBUG_PRINT：后者受 config.h 里 DEBUG_MODE 控制，
+      // 当前 DEBUG_MODE = false 会把整条语句编译成空。
+      // 屏型错配是"界面整体错位"这类故障的根因之一，这条信息值得常驻输出。
+      Serial.printf("[layout] driver %ux%u -> screenSize=%d\n", w, h, (int)m.size);
+      return;
+    }
+  }
+
+  Serial.printf("[layout] driver %ux%u 无匹配屏型, 沿用 screenSize=%d\n",
+                w, h, (int)currentLayout.screenSize);
+}
+
 void DisplayManager::applyLayout() {
   if (!displayDriver) {
     return;
@@ -2291,8 +2411,16 @@ void DisplayManager::applyLayout() {
     }
   }
   
-  // 触发显示更新
-  updateDisplay();
+  // 注意：这里**不**调用 updateDisplay()。
+  //
+  // 计算布局本身是纯状态操作，没有任何"必须立刻刷屏"的理由。
+  // 原实现顺手 updateDisplay() 带来两个实际故障：
+  //   1) init() 里调 applyLayout() 时，各 DI 管理器尚未初始化，
+  //      updateDisplay() 内部的时间/天气/传感器绘制全部因空指针提前 return，
+  //      结果先清了一屏白，什么也没画上；
+  //   2) applyLayout() ← updateDisplay() 的隐式耦合让调用顺序变得脆弱，
+  //      任何在布局之前触发的绘制都会拿到半初始化的状态。
+  // 需要刷新的地方（init 完成后、配置变更后）由调用方显式调用 updateDisplay()。
 }
 
 // 日历页面绘制方法

@@ -48,7 +48,7 @@ bool TGS2600Driver::readData(SensorData& data) {
   }
   
   // 读取模拟值
-  int gasValue = analogRead(config.pin);
+  int gasValue = platformAnalogRead(config.pin);
   
   // 设置传感器数据
   data.valid = true;
