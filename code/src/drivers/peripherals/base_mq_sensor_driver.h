@@ -1,6 +1,7 @@
 #ifndef BASE_MQ_SENSOR_DRIVER_H
 #define BASE_MQ_SENSOR_DRIVER_H
 
+#include "../../coresystem/platform_abstraction.h"
 #include "base_sensor_driver.h"
 
 // MQ 系列气体传感器的预热窗口。
@@ -83,7 +84,7 @@ public:
     // 四个传感器共用一根模拟线，读数互相污染且完全没有意义。
     //
     // 更严重的是：在没有 ADC 外设的环境里（仿真器缺少 ADC 模型），
-    // analogRead(36) 会直接访问未实现的外设寄存器并触发 panic，
+    // platformAnalogRead(36) 会直接访问未实现的外设寄存器并触发 panic，
     // 整个启动流程崩在这里——栈回溯确认：
     //   BaseMQSensorDriver::init -> __analogRead -> adc_oneshot_read -> xt_highint5
     //
@@ -117,20 +118,20 @@ public:
     
     // 预热传感器。
     //
-    // 原实现为 for(30) { analogRead(); delay(1000); }，单个 MQ 传感器就要
+    // 原实现为 for(30) { platformAnalogRead(); delay(1000); }，单个 MQ 传感器就要
     // 阻塞 30 秒；MQ-2/MQ-5/MQ-135 三个串行注册时会连续卡住 90 秒，
     // 把 coreSystem->init()（含 scanDevices）整体拖死，表现为开机卡在扫描阶段。
     //
     // 真实硬件里 MQ 系列确实需要长时间加热才稳定，但那属于「运行期的收敛过程」，
     // 不应该阻塞启动。这里改为：建立基线采样 + 记录开始时间，
     // 由 isWarmedUp() 在运行期判断是否已过预热窗口，读数在预热完成前标记为不可信。
-    baselineSample = analogRead(pin);
+    baselineSample = platformAnalogRead(pin);
     warmupStartMs = millis();
     warmupDone = false;
 
     // 初始化历史数据（10 次快速采样，共约 50ms，用于抑制瞬时噪声）
     for (int i = 0; i < 10; i++) {
-      historyValues[i] = analogRead(pin);
+      historyValues[i] = platformAnalogRead(pin);
       delay(5);
     }
     historyInitialized = true;
@@ -166,7 +167,7 @@ public:
     }
     
     // 读取模拟值
-    int rawValue = analogRead(pin);
+    int rawValue = platformAnalogRead(pin);
     
     // 应用移动平均滤波
     int filteredValue = applyFilter(rawValue);
@@ -201,7 +202,7 @@ public:
     // 读取多次值并平均
     int sum = 0;
     for (int i = 0; i < 50; i++) {
-      sum += analogRead(pin);
+      sum += platformAnalogRead(pin);
       delay(100);
     }
     int avgValue = sum / 50;
@@ -255,7 +256,7 @@ public:
       // 读取多次值，检查是否有合理的变化
       int values[10];
       for (int i = 0; i < 10; i++) {
-        values[i] = analogRead(pin);
+        values[i] = platformAnalogRead(pin);
         delay(100);
       }
       

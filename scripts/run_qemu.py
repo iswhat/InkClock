@@ -130,6 +130,12 @@ def run(env='esp32-tft', seconds=25, gdb=False, fresh=False):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
     chunks = []
+    # 原始字节流单独保存。
+    # 解码成文本时 errors='replace' 会把非法 UTF-8 字节换成 U+FFFD，
+    # 虚拟显示导出的帧数据是纯二进制，一旦过这条路径就彻底损坏。
+    # 所以文本日志给人看，raw 给渲染器解析。
+    raw_path = os.path.join(ROOT, 'temp', 'qemu_%s.raw' % env)
+    raw = io.open(raw_path, 'wb')
     try:
         while p.poll() is None:
             if time.time() - t0 > seconds:
@@ -138,6 +144,8 @@ def run(env='esp32-tft', seconds=25, gdb=False, fresh=False):
             if not line:
                 time.sleep(0.03)
                 continue
+            raw.write(line)
+            raw.flush()
             t = line.decode('utf-8', 'replace')
             chunks.append(t)
             sys.stdout.write(t)
@@ -148,6 +156,7 @@ def run(env='esp32-tft', seconds=25, gdb=False, fresh=False):
             p.wait(timeout=5)
         except Exception:
             p.kill()
+        raw.close()
 
     # 回写 spiffs 区到持久文件
     img = io.open(flash, 'rb').read()

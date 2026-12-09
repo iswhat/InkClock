@@ -163,3 +163,21 @@ std::string platformGetName();
  * @return 平台版本字符串
  */
 std::string platformGetVersion();
+
+/**
+ * @brief 模拟量读取（带"无 ADC 环境"降级）
+ *
+ * analogRead() 在 ESP-IDF 下最终调用 adc_oneshot_read()，其中
+ * adc_oneshot_ll_get_event() 是**没有超时的忙等**。真机上有 ADC 外设，
+ * 转换迅速完成；但在没有 ADC 模型的环境（QEMU 仿真）里该忙等永不返回，
+ * 表现为 "Interrupt wdt timeout on CPU1" 复位——设备在初始化阶段就重启。
+ *
+ * INKCLOCK_NO_ADC 只在纯软件验证环境（esp32-virt / QEMU）定义，
+ * 此时恒返回 0，让上层走"无数据"分支而不是把 CPU 卡死。
+ * 真机构建不定义该宏，行为与直接调用 analogRead() 完全一致。
+ */
+#if defined(INKCLOCK_NO_ADC)
+  #define platformAnalogRead(pin) (0)
+#else
+  #define platformAnalogRead(pin) analogRead(pin)
+#endif

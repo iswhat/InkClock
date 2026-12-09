@@ -1,7 +1,20 @@
 # Name,   Type, SubType, Offset,  Size, Flags
+# ---------------------------------------------------------------------------
+# InkClock 4MB flash 布局
+#
+# 历史：app 槽原为 0x140000（1.25MB）。依赖注入容器接通后，PowerManager /
+# TimeManager / SensorManager / WeatherManager / MessageManager / LunarManager
+# 的实现首次真正被链接进来（此前 getModule() 恒 null，这些 .o 被 --gc-sections
+# 回收），固件从 77% 直接涨到 129%，超出原 app 分区，链接报
+# "program size is greater than maximum allowed"。
+#
+# 现布局：app 0x1B0000（1.6875MB）× 2 槽保留 OTA，SPIFFS 让到 512KB。
+# 配置 JSON 自身很小；若后续字体等大文件需要更多空间，应改用 8MB flash
+# 的板型或把资源放到 TF 卡，而不是继续压缩 app 槽。
+# ---------------------------------------------------------------------------
 nvs,      data, nvs,     0x9000,  0x5000,
 otadata,  data, ota,     0xe000,  0x2000,
-app0,     app,  ota_0,   0x10000, 0x140000,
-app1,     app,  ota_1,   0x150000,0x140000,
-spiffs,   data, spiffs,  0x290000,0x160000,
+app0,     app,  ota_0,   0x10000, 0x1B0000,
+app1,     app,  ota_1,   0x1C0000,0x1B0000,
+spiffs,   data, spiffs,  0x370000,0x80000,
 coredump, data, coredump,0x3F0000,0x10000,

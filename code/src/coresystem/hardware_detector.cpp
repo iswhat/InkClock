@@ -1,4 +1,5 @@
 #include "hardware_detector.h"
+#include "platform_abstraction.h"
 
 #if defined(ESP32)
 #include "arduino_compat_fs.h"
@@ -1312,7 +1313,7 @@ bool PowerDetector::detectResources() {
   #ifdef ESP32
     // 在ESP32上，可以通过读取ADC值来检测电池电压
     // 使用配置的电池ADC引脚和电压参数
-    int adcValue = analogRead(BATTERY_ADC_PIN);
+    int adcValue = platformAnalogRead(BATTERY_ADC_PIN);
     float voltage = adcValue * (BATTERY_REF_VOLTAGE / BATTERY_ADC_RESOLUTION);
 
     // 根据配置的电压范围计算电池百分比

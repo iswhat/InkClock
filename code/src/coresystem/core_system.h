@@ -228,7 +228,7 @@ private:
       return batteryVoltage;   // 尚未探测成功，沿用上次值
     }
 
-    int adcValue = analogRead(BATTERY_ADC_PIN);
+    int adcValue = platformAnalogRead(BATTERY_ADC_PIN);
 
     // 0 和 4095 通常意味着引脚悬空或短接，不是真实电压。
     if (adcValue <= 0 || adcValue >= 4095) {

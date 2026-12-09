@@ -1,4 +1,5 @@
 #include "power_manager.h"
+#include "../coresystem/platform_abstraction.h"
 #include "../coresystem/core_system.h"
 #include "../coresystem/event_bus.h"
 #include "../coresystem/config_manager.h"
@@ -137,7 +138,7 @@ void PowerManager::loop() {
     if (enableLightSaving) {
       int lightSensorPin = CONFIG_GET_INT("pins.light_sensor", -1);
       if (lightSensorPin != -1) {
-        int lightLevel = analogRead(lightSensorPin);
+        int lightLevel = platformAnalogRead(lightSensorPin);
         int nightLightThreshold = CONFIG_GET_INT("power.night_light_threshold", 100);
         nightMode = (lightLevel < nightLightThreshold);
       }
@@ -422,7 +423,7 @@ bool PowerManager::shouldUpdateDisplay() {
 float PowerManager::readBatteryVoltage() {
   // 读取ADC值（0-4095）
   int batteryAdcPin = CONFIG_GET_INT("pins.battery_adc", 34);
-  int adcValue = analogRead(batteryAdcPin);
+  int adcValue = platformAnalogRead(batteryAdcPin);
   
   // 转换为电压值
   // 注意：需要根据实际的分压电路进行调整
@@ -468,7 +469,7 @@ float PowerManager::readBatteryTemperature() {
   int tempSensorPin = CONFIG_GET_INT("pins.battery_temp", -1);
   if (tempSensorPin != -1) {
     // 读取温度传感器值
-    int adcValue = analogRead(tempSensorPin);
+    int adcValue = platformAnalogRead(tempSensorPin);
     
     // 假设使用NTC热敏电阻，需要根据实际电路进行校准
     // 这里使用简化的计算

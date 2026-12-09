@@ -1,4 +1,5 @@
 #include "sensor_manager.h"
+#include "../coresystem/platform_abstraction.h"
 #include "../coresystem/driver_registry.h"
 #include "../coresystem/event_bus.h"
 #include "../coresystem/data_types.h"
@@ -50,6 +51,7 @@ SensorManager::SensorManager() : sensorDriver(nullptr) {
   
   lastUpdate = 0;
   dataUpdated = false;
+  sensorDriversChanged = false;
   
   // 初始化传感器配置标志
   pirSensorEnabled = true;
@@ -74,15 +76,15 @@ SensorManager::SensorManager() : sensorDriver(nullptr) {
     if (data) {
       auto driverData = static_cast<DriverEventData*>(data.get());
       if (driverData && driverData->driverType == "sensor") {
-        // 传感器驱动注册，尝试重新检测传感器
-        DriverRegistry* registry = DriverRegistry::getInstance();
-        ISensorDriver* newDriver = registry->autoDetectSensorDriver();
-        if (newDriver != nullptr) {
-          // Security: Use reset() instead of manual delete with unique_ptr
-          sensorDriver.reset(newDriver);
-          currentConfig = sensorDriver->getConfig();
-          currentData.valid = true;
-        }
+        // 只登记"有新的传感器驱动"，不做同步重检测。
+        //
+        // 原实现在这里直接调用 autoDetectSensorDriver()，后果有两个：
+        //   1) 每注册一个驱动就全量重扫一次，N 个驱动是 O(N^2)；
+        //   2) 重扫会依次调用各驱动的 matchHardware()，其中历史上的
+        //      RE200B 实现含 platformAnalogRead()，在没有 ADC 外设的环境里忙等，
+        //      把设备直接卡进中断看门狗复位。
+        // 现在把重检测合并到 update() 里做一次，启动阶段只置标志。
+        sensorDriversChanged = true;
       }
     }
   }, "SensorManager");
@@ -203,6 +205,19 @@ void SensorManager::update() {
   bool success = false;
   static int consecutiveFailures = 0;
   const int MAX_CONSECUTIVE_FAILURES = 5;
+
+  // 合并处理"驱动注册"事件：每轮 update 最多重检测一次。
+  if (sensorDriversChanged) {
+    sensorDriversChanged = false;
+    DriverRegistry* registry = DriverRegistry::getInstance();
+    ISensorDriver* newDriver = registry->autoDetectSensorDriver();
+    if (newDriver != nullptr) {
+      // Security: Use reset() instead of manual delete with unique_ptr
+      sensorDriver.reset(newDriver);
+      currentConfig = sensorDriver->getConfig();
+      currentData.valid = true;
+    }
+  }
   
     // 读取气体、火焰、光照和人体感应传感器数据
     readGasSensor();
@@ -427,7 +442,7 @@ bool SensorManager::readBME680() {
 // 读取气体传感器数据
 bool SensorManager::readGasSensor() {
   // 读取气体传感器的模拟值
-  int gasValue = analogRead(GAS_SENSOR_PIN);
+  int gasValue = platformAnalogRead(GAS_SENSOR_PIN);
   
   // 更新数据
   currentData.gasLevel = gasValue;
@@ -449,7 +464,7 @@ bool SensorManager::readFlameSensor() {
 // 读取光照传感器数据
 bool SensorManager::readLightSensor() {
   // 读取光照传感器的模拟值
-  int lightValue = analogRead(LIGHT_SENSOR_PIN);
+  int lightValue = platformAnalogRead(LIGHT_SENSOR_PIN);
   
   // 更新数据
   currentData.lightLevel = lightValue;

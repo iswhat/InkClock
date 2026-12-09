@@ -13,7 +13,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PHP = os.path.join(ROOT, 'tools', 'php', 'php.exe')
-WEB = os.path.join(ROOT, 'webserver')
+WEB = os.path.join(ROOT, 'webserver_php')
 HOST, PORT = '127.0.0.1', 8099
 BASE = f'http://{HOST}:{PORT}'
 

@@ -132,6 +132,10 @@ public:
   
   // 检查是否需要更新显示
   bool shouldUpdateDisplay();
+
+  // 兼容 coresystem 版接口：main.cpp 的电源模块循环里调用 updatePowerState()。
+  // 语义与 update() 一致，保留旧名以避免改动调用点。
+  void updatePowerState() { update(); }
   
   // 获取充电接口类型
   ChargingInterfaceType getChargingInterface() { return chargingInterface; }

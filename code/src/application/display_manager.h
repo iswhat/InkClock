@@ -261,6 +261,9 @@ public:
   
   // 屏幕尺寸管理
   void setScreenSize(ScreenSize size);
+
+  // 按显示驱动上报的像素尺寸反推屏型（见 .cpp 说明）
+  void syncScreenSizeFromDriver();
   ScreenSize getScreenSize() const;
   void getNextScreenSize();  // 切换到下一个尺寸
   
@@ -335,6 +338,7 @@ private:
   unsigned long lastMessageUpdateTime;
   unsigned long lastCalendarUpdateTime;
   unsigned long lastFullRefreshTime;
+  bool firstDrawPending;
   
   // 报警显示相关变量
   bool alarmShowing;
@@ -405,6 +409,9 @@ private:
   void drawLeftPanel();
   
   // 绘制右侧面板
+  // 当前屏型是否使用左右分栏绘制体系（见 .cpp 说明）
+  bool usesSplitPanel() const;
+
   void drawRightPanel();
   
   // 默认面板绘制函数

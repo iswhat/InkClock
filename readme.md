@@ -1,460 +1,289 @@
-# InkClock - 在线墨水屏时钟万年历系统
+# InkClock 墨水屏时钟万年历
 
-[English Version](README_EN.md)
+[English](README_EN.md) · [文档](docs/) · [API 契约](docs/API_CONTRACT.md)
 
-## 项目简介
+一个可以长期摆在桌上的墨水屏时钟。固件开源、后台自托管、硬件可自由组合，
+从传感器到界面布局都能按需裁剪。
 
-InkClock是一款基于多种开发板的在线墨水屏时钟万年历系统，支持ESP32、ESP8266、NRF52、STM32、RP2040等多种微控制器平台，具有低功耗、高清晰度、可远程配置等特点。系统集成了完整的万年历功能，支持显示公历、农历、节气、节日等信息，并具备人体感应、光照感应、低功耗优化等特性。同时，系统支持在线插件扩展，可通过配套的管理系统网站进行远程配置和管理。
+> **当前状态**：固件三平台编译通过，服务端 PHP / Cloudflare Worker 两套运行时均已实现。
+> 模块层仍在重构中，存在已知限制，详见[已知限制](#已知限制)。
 
-**硬件和功能的灵活性**：系统采用模块化设计，硬件和功能可根据用户需求随意增减。用户可以根据自己的预算和需求选择不同的开发板、墨水屏尺寸和传感器组合，系统会自动检测并适配硬件配置。功能方面，用户可以通过管理系统网站自由启用或禁用各种功能模块，实现真正的个性化定制。
+---
 
-## 功能特性
+## 系统架构
 
-### 核心功能
-- 🌍 **时间与日期**：显示公历时间、日期、星期
-- 🌙 **农历信息**：显示农历日期、节气、节日
-- 🌡️ **天气信息**：实时天气、温度、湿度、气压
-- 📱 **手机端管理**：通过专用APP进行设备配置、状态监控和远程控制
-- 💬 **网络文字留言**：支持远程发送文字留言到设备显示
-- 🎤 **网络语音留言**：支持远程发送语音留言到设备播放
-- 📹 **本地视频留言**：支持本地录制和播放视频留言
-- 💨 **空气质量**：PM2.5、CO2、VOC等环境指标
-- 📈 **股票行情**：实时股票价格、涨跌幅、K线图
-- 🌞 **光照感应**：自动调节屏幕亮度和刷新频率
-- 👤 **人体感应**：有人时自动亮屏，无人时进入低功耗模式
-- 🔋 **电池管理**：实时显示电池电量，低电量提醒
-- 🔄 **自动更新**：支持OTA远程固件更新
-- 📱 **手机控制**：支持蓝牙/WiFi远程控制
-- 🎵 **音频播放**：支持MP3播放、语音播报
-- 🔔 **智能提醒**：定时提醒、事件提醒
-- 🌐 **网络同步**：NTP时间同步、网络天气更新
-- 📝 **自定义显示**：支持自定义显示内容和布局
-- 🔌 **扩展传感器**：支持多种传感器扩展，如气体传感器、火焰传感器等
+InkClock 由四端组成，彼此通过 HTTP + JSON 通信：
+
+```
+        ┌──────────────┐         ┌───────────────────┐
+        │   固件        │◄───────►│   服务端           │
+        │  ESP32/C3    │  HTTP   │  PHP 或 Worker     │
+        │  墨水屏/TFT   │  +JSON  │  同一份 API 契约    │
+        └──────┬───────┘         └─────────┬─────────┘
+               │                           │
+          I2C / SPI                   REST / JSON
+               │                           │
+        ┌──────┴───────┐         ┌─────────┴─────────┐
+        │  传感器/按键   │         │   Web 前端         │
+        │  光照/人体/温湿度│        │   34 页管理界面     │
+        └──────────────┘         └───────────────────┘
+```
+
+| 端 | 目录 | 技术栈 | 规模 | 状态 |
+|---|---|---|---|---|
+| **固件** | `code/` | C++ / PlatformIO / Arduino | 181 文件 · 5.1 万行 | 三平台编译通过（实测） |
+| **服务端 A** | `webserver_php/` | PHP 8.3 + SQLite | 94 文件 · 2.1 万行 | 运行中，118 路由 |
+| **服务端 B** | `webserver_worker/` | TypeScript + Cloudflare Workers + D1 | 27 文件 · 4.5 千行 | 实现完成，仅本地验证 |
+| **前端** | `webserver_php/public/` | 原生 HTML/JS/CSS | 34 页 + 21 JS | 部分页面待接接口 |
+
+**服务端为什么有两套**：同一份 118 条路由契约，可以用 PHP 跑在任何支持 PHP 的虚拟主机上，
+也可以用 Worker 跑在 Cloudflare 免费额度内。前端和固件只需切换 API 基地址。
+详见 [docs/BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md)。
+
+---
+
+## 一、固件
+
+面向 ESP32 / ESP8266 的墨水屏时钟固件。核心是「一个接口、多个实现」的驱动架构：
+显示、传感器、按键都通过注册表按硬件配置动态装配。
 
 ### 硬件支持
 
-#### 微控制器
-- ESP32 (推荐)
-- ESP8266
-- NRF52
-- STM32
-- RP2040
+**主控**（已在 `platformio.ini` 中配置并验证编译）
 
-#### 显示驱动架构
+| 环境 | 芯片 | 用途 |
+|---|---|---|
+| `esp32-wroom-32` | ESP32-WROOM-32 | 主力目标 |
+| `esp32-c3-devkitc-02` | ESP32-C3 | 紧凑方案 |
+| `nodemcuv2` | ESP8266 | 低成本，RAM 紧张 |
 
-显示层是「一个接口、两个实现」，由 `coresystem/config.h` 里的 `DISPLAY_TYPE` 决定编译哪一个。
-两个驱动都实现同一个 `IDisplayDriver` 接口，`display_manager` 对二者一视同仁。
+**显示**：两套驱动实现同一个 `IDisplayDriver` 接口，由 `config.h` 的 `DISPLAY_TYPE` 二选一。
 
-| 驱动 | 库 | 面板 | 用途 |
-|------|-----|------|------|
-| `EinkDisplay` | GxEPD2 1.6.7 | 4.2" 三色 GDEW042Z15（400×300，UC8176）/ 7.5" 三色 | 真机主路径 |
-| `TftDisplay` | TFT_eSPI 2.5.43 | ILI9341（240×320） | 仿真可见路径 |
+| 驱动 | 库 | 面板 | 场景 |
+|---|---|---|---|
+| `EinkDisplay` | GxEPD2 1.6.7 | GDEW042Z15 4.2" 三色 400×300 / GDEW075Z08 7.5" | 真机主路径 |
+| `TftDisplay` | TFT_eSPI 2.5.43 | ILI9341 240×320 | 仿真、快速验证布局 |
+| `VirtualDisplay` | 无（内存位图） | 400×300 · 2bpp | 免硬件渲染界面 |
 
-**为什么要有 TFT 通路**：Wokwi 没有 e-paper 部件，墨水屏的行为只能靠串口日志间接推断。
-TFT 通路的价值在于「能真的看到画面」——先用它证明 `display_manager` 的布局、绘制、
-刷新逻辑正确，再谈墨水屏渲染才有意义。只有先证明绘制逻辑对，后面排查墨水屏才不会
-把"布局算错"和"驱动没生效"混为一谈。
-
-**切换方式**：只改 `code/src/coresystem/config.h` 一个地方
+为什么必须二选一：Flash 占用已在 78–81%（三平台实测），`GxEPD2` + `TFT_eSPI` 同时编入会超出 app 分区。
 
 ```c
-#define DISPLAY_TYPE EINK_42_INCH_HEMA   // 墨水屏（默认）
-#define DISPLAY_TYPE DISPLAY_TFT_ILI9341 // TFT（仿真/接 TFT 屏）
+// code/src/coresystem/config.h
+#define DISPLAY_TYPE EINK_42_INCH_HEMA      // 墨水屏（默认）
+#define DISPLAY_TYPE DISPLAY_TFT_ILI9341    // TFT
 ```
 
-`config.h` 会根据 `DISPLAY_TYPE` 自动推导 `USE_EINK_DISPLAY` / `USE_TFT_DISPLAY`，
-不需要在多个文件里手动维护开关。之所以必须二选一，是因为 Flash 占用已达 77%，
-`GxEPD2` + `TFT_eSPI` 同时编进去会直接超出 1.25MB 的 app 分区。
+**传感器**（28 种，自动探测，未接硬件则跳过）
 
-**引脚定义**：所有引脚统一在 `config.h` 中定义，是唯一来源
+| 类别 | 型号 |
+|---|---|
+| 温湿度 | DHT11/22、AM2302、SHT20/21/30/40、HTU21D、HDC1080、SI7021 |
+| 气压 | BMP180/280/388、BME280、BME680、LPS25HB |
+| 空气质量 | SGP30、MQ-2/5/7/135、TGS2600 |
+| 光照 | BH1750、GY30、TSL2561、SI1145 |
+| 人体感应 | HC-SR501、HC-SR505、RE200B、LD2410 |
+| 火焰 | IR 火焰传感器 |
 
-| 墨水屏 | 引脚 | TFT | 引脚 |
-|--------|------|-----|------|
-| `EINK_CS` | 5 | `TFT_CS` | 15 |
-| `EINK_DC` | 17 | `TFT_DC` | 27 |
-| `EINK_RST` | 16 | `TFT_RST` | -1（共用复位） |
-| `EINK_BUSY` | 4 | `TFT_MOSI` | 23 |
-| | | `TFT_MISO` | 19 |
-| | | `TFT_SCLK` | 18 |
+### 编译与烧录
 
-#### 墨水屏显示
-- 4.2" 三色（黑/白/红）GDEW042Z15，400×300，UC8176 —— 当前默认
-- 7.5" 三色（黑/白/红）GDEW075Z08，640×384
-- 驱动统一使用 **GxEPD2**（不再使用 GxEPD 第一代 API）
+```bash
+cd code
+python -m platformio run -e esp32-wroom-32        # 编译
+python -m platformio run -e esp32-wroom-32 -t upload   # 烧录
+```
 
-#### 传感器支持
-- **温度湿度**：DHT11/22、AM2302、SHT30/31/40、HTU21D、HDC1080、BME280、BME680
-- **气压**：BMP180、BMP280、BME280、BME680、LPS25HB
-- **空气质量**：SGP30、MQ系列(MQ-2/5/7/135)、TGS2600、RE200B
-- **光照**：BH1750、GY30、TSL2561、SI1145
-- **人体感应**：HC-SR501、HC-SR505、RE200B、LD2410
-- **火焰检测**：IR火焰传感器
+> Windows 下用 `python -m platformio` 而非 `platformio`，可规避应用控制策略对
+> 可执行文件的拦截。
 
-## 文档目录
+**分区表必须用项目自带的那份**（`code/partitions_inkclock.csv`，1.375MB SPIFFS）。
+用默认分区表会导致 `SPIFFS.begin()` 返回 `ESP_ERR_NOT_FOUND (-10025)`，配置无法持久化。
 
-以下是项目的详细文档，存放于 `doc/` 目录下：
+### 免硬件看界面
 
-| 文档名称 | 描述 | 链接 |
-|---------|------|------|
-| 项目说明文档 | 项目总体说明和功能介绍 | [doc/项目说明文档.md](doc/项目说明文档.md) |
-| 产品需求文档 | 产品需求分析和功能规划 | [doc/产品需求文档.md](doc/产品需求文档.md) |
-| 系统二次开发说明 | 系统架构和二次开发指南 | [doc/系统二次开发说明.md](doc/系统二次开发说明.md) |
-| 驱动程序说明 | 硬件驱动程序开发和使用说明 | [doc/驱动程序说明.md](doc/驱动程序说明.md) |
-| 模拟器和测试环境设置指南 | 模拟器和测试环境的设置方法 | [doc/模拟器和测试环境设置指南.md](doc/模拟器和测试环境设置指南.md) |
-| DIY制作指南 | 设备DIY制作和组装指南 | [doc/DIY制作指南.md](doc/DIY制作指南.md) |
-| 硬件物料选型指南 | 硬件组件选型参考 | [doc/硬件物料选型指南.md](doc/硬件物料选型指南.md) |
-| 电路设计指南 | 电路设计和PCB布局指南 | [doc/电路设计指南.md](doc/电路设计指南.md) |
-| 开发硬件说明 | 开发板和硬件组件详细说明 | [doc/开发硬件说明.md](doc/开发硬件说明.md) |
+没有实物硬件也能看到固件真实渲染的界面。虚拟显示驱动把绘图结果留在内存位图里，
+`update()` 时通过串口导出，主机侧渲染成 PNG：
 
-### 工程与运维文档（`docs/`）
+```bash
+cd code
+python -m platformio run -e esp32-virt    # 编译虚拟显示版本
+cd ..
+python scripts/run_qemu.py esp32-virt 200 # QEMU 运行，原始字节流存 temp/
+python scripts/render_vdisp.py            # 渲染成 temp/frames/frame_*.png
+```
 
-| 文档 | 内容 |
-|------|------|
-| [P0-P3_TASKS.md](docs/P0-P3_TASKS.md) | 分级任务清单，含依赖关系图与三级验收标准（L1 编译 / L2 启动 / L3 行为） |
-| [OPTIMIZATION_CHECKLIST.md](docs/OPTIMIZATION_CHECKLIST.md) | 代码优化检查项与实测结论 |
-| [SIMULATION.md](docs/SIMULATION.md) | Wokwi 仿真环境搭建与可视化调试 |
-| [SIMULATOR_STRATEGY.md](docs/SIMULATOR_STRATEGY.md) | 仿真方案选型与取舍 |
-| [WOKWI_VSCODE_SETUP.md](docs/WOKWI_VSCODE_SETUP.md) | Wokwi 与 VS Code 集成配置 |
-| [BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md) | 多运行时后端选型与共存方案 |
-| [API_CONTRACT.md](docs/API_CONTRACT.md) | 118 条 API 路由契约（自动生成，唯一权威） |
-| [STATIC_AUDIT_REPORT.md](docs/STATIC_AUDIT_REPORT.md) | 全项目静态审阅报告 |
+这条路不依赖任何仿真器的屏幕模型，零额度、纯本地、可无限次跑。
+文字由主机侧用系统字体渲染，所以中文可读、坐标准确——可以直接用来核对布局。
+
+**Wokwi 仿真**（可选，有可视化界面，需个人 token 且受限免费额度）：
+`scripts/sim_live.cmd` 启动可视化，`scripts/run_sim.cmd` 跑串口模式。
+详见 [docs/SIMULATION.md](docs/SIMULATION.md)。
+
+---
+
+## 二、服务端
+
+两套运行时实现**同一份 118 条路由契约**。契约文件 [docs/API_CONTRACT.md](docs/API_CONTRACT.md)
+是唯一权威，改任何一端都要先改它。
+
+### A. PHP + SQLite（`webserver_php/`）
+
+适合任何支持 PHP 8.3 的虚拟主机或自建服务器，零额外服务依赖。
+
+```bash
+cd webserver_php
+php -S 0.0.0.0:8000 -t public
+```
+
+- 94 个 PHP 文件，0 语法错
+- 鉴权由 `ApiAuthMiddleware` 统一处理，挂载于 `public/index.php`，白名单放行公开接口
+- 数据库 SQLite，无需额外进程
+
+### B. Cloudflare Workers + D1（`webserver_worker/`）
+
+适合想零运维的用户，跑在 Cloudflare 免费额度内。
+
+```bash
+cd webserver_worker
+npm install
+npm run typecheck        # tsc 零错误
+npm run dev              # 本地开发
+npm run db:init:local    # 本地初始化 17 张表
+npm run deploy           # 部署
+```
+
+- 17 张表，与 PHP 版同构
+- 118 条路由完整实现，gzip 后 24.64 KB
+- 已知：远程 D1 尚未接入
+
+---
+
+## 三、Web 前端
+
+34 个页面，原生 HTML/JS/CSS，无构建步骤，直接由服务端托管。
+
+| 分组 | 页面 | 说明 |
+|---|---|---|
+| 核心 | `dashboard` `devices` `groups` `tags` | 总览、设备列表、分组、标签 |
+| 设备配置 | `device-screen-*` × 14 | 各尺寸墨水屏的显示布局配置（1.02"–7.5"） |
+| 运维 | `firmware` `messages` `notifications` `plugins` `system` | 固件推送、消息、通知、插件、系统 |
+| 账号 | `login` `register` `forgot-password` `profile` `users` | 登录注册、个人资料、用户管理 |
+| 其他 | `index` `config` `settings` `api-docs` `offline` 等 | 首页、配置、API 文档、离线页 |
+
+`device-screen-*` 这 14 个页面用于按屏幕尺寸定制布局，目前多为静态稿，
+接口对接尚在进行中。
+
+---
+
+## 快速开始
+
+**只想看界面**：按上面[免硬件看界面](#免硬件看界面)三步走，不需要任何硬件。
+
+**想跑起来一个完整系统**：
+
+1. 启动服务端（PHP 或 Worker 任选其一）
+2. 编译固件并烧录到开发板
+3. 首次上电，设备开启热点 `InkClock-XXXX`
+4. 手机连该热点，浏览器访问 `192.168.4.1` 配置 WiFi
+5. 在管理后台注册设备，之后可远程改配置、推固件
+
+**配置要点**：烧录前先在 `code/src/coresystem/config.h` 里把 `WEB_SERVER_URL`
+设成你的服务端地址（另有 `WEATHER_API_URL` 适合配天气服务）。
+
+---
+
+## 验证
+
+一条命令跑全套检查：
+
+```bash
+scripts\verify.cmd              # 六阶段全跑
+scripts\verify.cmd compile      # 只跑编译
+scripts\verify.cmd backend      # 只跑服务端
+```
+
+| 阶段 | 内容 | 现状 |
+|---|---|---|
+| 1 逻辑自测 | Python 参考实现 + 源码一致性 | ✅ |
+| 2 编译 | 交叉编译器真实翻译单元 | ✅ |
+| 3 PHP 语法 | 全量 `php -l`（94 文件） | ✅ 0 错 |
+| 4 服务端冒烟 | 真实启动 + 接口探测 | ✅ |
+| 5 前端 | 内联 JS 语法 | ✅ |
+| 6 仿真 | Wokwi 启动断言 | ⚠️ 需 token |
+
+工具链随仓库提供（`tools/php`、`tools/node`、`tools/qemu`、`tools/wokwi`），无需额外安装。
+
+---
 
 ## 项目结构
 
 ```
 InkClock/
-├── code/           # 源代码目录
-│   ├── src/        # 固件源代码
-│   │   ├── application/    # 应用模块
-│   │   │   ├── api_manager.cpp/h             # API请求管理
-│   │   │   ├── display_manager.cpp/h          # 显示内容管理
-│   │   │   ├── feedback_manager.cpp/h         # 操作反馈管理
-│   │   │   ├── geo_manager.cpp/h              # 地理位置管理
-│   │   │   ├── lunar_manager.cpp/h            # 农历信息管理
-│   │   │   ├── message_manager.cpp/h          # 消息管理
-│   │   │   ├── power_manager.cpp/h            # 电源管理和低功耗控制
-│   │   │   ├── scene_manager.cpp/h            # 场景模式管理
-│   │   │   ├── sensor_manager.cpp/h           # 传感器数据管理
-│   │   │   ├── stock_manager.cpp/h            # 股票数据管理
-│   │   │   ├── time_manager.cpp/h             # 时间同步管理
-│   │   │   ├── weather_manager.cpp/h          # 天气数据管理
-│   │   │   ├── web_client.cpp/h               # Web客户端通信
-│   │   │   ├── web_server.cpp/h               # 本地Web服务器
-│   │   │   └── wifi_manager.cpp/h             # WiFi连接管理
-│   │   ├── coresystem/     # 核心系统
-│   │   │   ├── arduino_compat.cpp/h           # Arduino兼容性支持
-│   │   │   ├── base_plugin.h                  # 插件基类
-│   │   │   ├── config.h                       # 系统配置
-│   │   │   ├── config_manager.cpp/h           # 配置管理
-│   │   │   ├── core_system.cpp/h              # 核心系统管理
-│   │   │   ├── dependency_injection.cpp/h     # 依赖注入
-│   │   │   ├── driver_registry.h              # 驱动注册表
-│   │   │   ├── error_handling.cpp/h           # 错误处理
-│   │   │   ├── event_bus.h                    # 事件总线
-│   │   │   ├── feature_manager.cpp/h          # 功能管理
-│   │   │   ├── font_manager.cpp/h             # 字体管理
-│   │   │   ├── hardware_detector.cpp/h        # 硬件检测
-│   │   │   ├── i18n_manager.cpp/h             # 国际化支持
-│   │   │   ├── icore_system.h                 # 核心系统接口
-│   │   │   ├── memory_pool.cpp/h              # 内存池管理
-│   │   │   ├── module_registry.cpp/h          # 模块注册表
-│   │   │   ├── network_manager.cpp/h          # 网络管理
-│   │   │   ├── performance_monitor.cpp/h      # 性能监控
-│   │   │   ├── platform_abstraction.cpp/h     # 平台抽象层
-│   │   │   ├── plugin_manager.cpp/h           # 插件管理
-│   │   │   ├── spiffs_manager.h               # SPIFFS文件系统管理
-│   │   │   ├── storage_manager.cpp/h          # 存储管理
-│   │   │   └── tf_card_manager.h              # TF卡管理
-│   │   ├── drivers/        # 驱动模块
-│   │   │   ├── peripherals/    # 外设驱动
-│   │   │   │   ├── am2302_driver.cpp/h        # AM2302温湿度传感器驱动
-│   │   │   │   ├── base_mq_sensor_driver.h    # MQ气体传感器基类
-│   │   │   │   ├── base_sensor_driver.cpp/h   # 传感器驱动基类
-│   │   │   │   ├── bh1750_driver.cpp/h        # BH1750光照传感器驱动
-│   │   │   │   ├── bme280_driver.cpp/h        # BME280温湿度气压传感器驱动
-│   │   │   │   ├── bme680_driver.cpp/h        # BME680温湿度气压气体传感器驱动
-│   │   │   │   ├── bmp388_driver.cpp/h        # BMP388气压传感器驱动
-│   │   │   │   ├── dht22_driver.cpp/h         # DHT22温湿度传感器驱动
-│   │   │   │   ├── display_driver.h           # 显示驱动接口
-│   │   │   │   ├── eink_display.cpp/h          # 墨水屏驱动（GxEPD2 / GDEW042Z15）
-│   │   │   │   ├── tft_display.cpp/h           # TFT 驱动（TFT_eSPI / ILI9341）
-│   │   │   │   ├── gy30_driver.cpp/h          # GY30光照传感器驱动
-│   │   │   │   ├── hc_sr501_driver.cpp/h      # HC-SR501人体感应传感器驱动
-│   │   │   │   ├── hc_sr505_driver.cpp/h      # HC-SR505人体感应传感器驱动
-│   │   │   │   ├── hdc1080_driver.cpp/h       # HDC1080温湿度传感器驱动
-│   │   │   │   ├── htu21d_driver.cpp/h        # HTU21D温湿度传感器驱动
-│   │   │   │   ├── ir_flame_driver.cpp/h      # IR火焰传感器驱动
-│   │   │   │   ├── ld2410_driver.cpp/h        # LD2410人体存在传感器驱动
-│   │   │   │   ├── lps25hb_driver.cpp/h       # LPS25HB气压传感器驱动
-│   │   │   │   ├── mq135_driver.cpp/h         # MQ135空气质量传感器驱动
-│   │   │   │   ├── mq2_driver.cpp/h           # MQ2烟雾传感器驱动
-│   │   │   │   ├── mq5_driver.cpp/h           # MQ5燃气传感器驱动
-│   │   │   │   ├── mq7_driver.cpp/h           # MQ7一氧化碳传感器驱动
-│   │   │   │   ├── re200b_driver.cpp/h        # RE200B人体感应传感器驱动
-│   │   │   │   ├── sensor_driver.h            # 传感器驱动接口
-│   │   │   │   ├── sgp30_driver.cpp/h         # SGP30空气质量传感器驱动
-│   │   │   │   ├── sht20_driver.cpp/h         # SHT20温湿度传感器驱动
-│   │   │   │   ├── sht21_driver.cpp/h         # SHT21温湿度传感器驱动
-│   │   │   │   ├── sht30_driver.cpp/h         # SHT30温湿度传感器驱动
-│   │   │   │   ├── sht40_driver.cpp/h         # SHT40温湿度传感器驱动
-│   │   │   │   ├── si1145_driver.cpp/h        # SI1145光照传感器驱动
-│   │   │   │   ├── si7021_driver.cpp/h        # SI7021温湿度传感器驱动
-│   │   │   │   ├── tgs2600_driver.cpp/h       # TGS2600气体传感器驱动
-│   │   │   │   └── tsl2561_driver.cpp/h       # TSL2561光照传感器驱动
-│   │   │   ├── audio_driver.cpp/h             # 音频驱动
-│   │   ├── extensions/     # 扩展模块
-│   │   │   └── plugin_manager.cpp/h           # 扩展插件管理
-│   │   ├── plugins/        # 插件模块
-│   │   │   └── example_plugin.cpp/h           # 示例插件
-│   │   ├── audio_manager.cpp/h                # 音频管理
-│   │   ├── bluetooth_manager.cpp/h            # 蓝牙管理
-│   │   ├── button_manager.cpp/h               # 按键管理
-│   │   ├── camera_manager.cpp/h               # 摄像头管理
-│   │   ├── firmware_manager.cpp/h             # 固件更新管理
-│   │   ├── ipv6_server.cpp/h                  # IPv6服务器
-│   │   ├── touch_manager.cpp/h                # 触摸管理
-│   │   └── main.cpp                           # 主程序入口
-│   ├── config/         # 配置文件目录
-│   ├── doc/            # 文档目录
-│   ├── hardware/       # 硬件相关文件
-│   ├── tool/           # 工具脚本
-│   ├── webserver_php/      # 中间服务端 · 运行时：PHP 8.3 + SQLite
-│   │   ├── config/     # Web 服务器配置
-│   │   ├── public/     # Web 服务器静态文件
-│   │   ├── src/        # Web 服务器源代码
-│   │   │   ├── Controller/     # 控制器
-│   │   │   ├── Model/          # 模型
-│   │   │   ├── Service/        # 服务
-│   │   │   └── Utils/          # 工具
-│   │   └── index.php   # Web 服务器入口
-│   ├── webserver_worker/   # 中间服务端 · 运行时：Cloudflare Workers + D1
-│   │   ├── schema.sql  # 17 张表（与 PHP 版同构）
-│   │   ├── src/        # 118 条路由的 TypeScript 实现
-│   │   └── README.md   # 部署与已知差异说明
-│   └── webserver_aspnet/   # 中间服务端 · 运行时：ASP.NET Core（规划中）
-│   └── README.md       # 项目说明文档
+├── code/                    # 固件
+│   ├── src/
+│   │   ├── application/     # 业务逻辑：显示、时间、天气、消息、电源…
+│   │   ├── coresystem/      # 核心：注册表、依赖注入、配置、存储
+│   │   ├── drivers/         # 驱动：显示、传感器、音频
+│   │   ├── extensions/      # 扩展插件
+│   │   └── main.cpp
+│   └── platformio.ini
+├── webserver_php/           # 服务端 · PHP 8.3 + SQLite
+│   ├── public/              # 入口 + 前端静态文件
+│   └── src/                 # Controller / Model / Service
+├── webserver_worker/        # 服务端 · Cloudflare Workers + D1
+│   ├── schema.sql           # 17 张表
+│   └── src/                 # 118 条路由
+├── scripts/                 # 编译、仿真、验证脚本
+├── tools/                   # 随仓库提供的工具链
+├── doc/                     # 用户与硬件文档（中英）
+└── docs/                    # 工程文档
 ```
 
-> **中间服务端支持多套运行时**，同一份 118 条路由契约，可按服务器环境任选其一部署，
-> 前端与固件只需切换 API 基地址。详见 [docs/BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md)。
->
-> **命名约定**：后端实现统一为 `webserver_<运行时>/`，如 `webserver_php`、
-> `webserver_worker`、`webserver_aspnet`。新增一种语言或平台实现时沿用这个前缀，
-> 契约校验脚本会自动识别，无需改动其他部分。
+**命名约定**：服务端统一 `webserver_<运行时>/`。新增语言实现时沿用此前缀，
+契约校验脚本会自动识别，其他部分无需改动。
 
-> **仿真验证**：固件可在 Wokwi 仿真器中运行，支持无头 CLI（CI 用）与
-> VS Code 插件（可视化）两种方式。详见
-> [docs/SIMULATOR_STRATEGY.md](docs/SIMULATOR_STRATEGY.md) 与
-> [docs/WOKWI_VSCODE_SETUP.md](docs/WOKWI_VSCODE_SETUP.md)。
+---
 
-## 快速开始
+## 文档
 
-### 1. 硬件准备
+**用户与硬件**（`doc/`，中英双语）
 
-1. **开发板选择**：选择支持的开发板（推荐ESP32-S3）
-2. **墨水屏选择**：选择合适尺寸的墨水屏
-3. **传感器选择**：根据需要选择传感器
-4. **其他组件**：电源模块、外壳等
+[项目说明](doc/项目说明文档.md) · [产品需求](doc/产品需求文档.md) · [DIY 制作](doc/DIY制作指南.md) ·
+[硬件选型](doc/硬件物料选型指南.md) · [电路设计](doc/电路设计指南.md) · [开发硬件](doc/开发硬件说明.md) ·
+[驱动说明](doc/驱动程序说明.md) · [二次开发](doc/系统二次开发说明.md) · [仿真环境](doc/模拟器和测试环境设置指南.md)
 
-### 2. 软件设置
+**工程与运维**（`docs/`）
 
-1. **安装开发环境**：
-   - Arduino IDE 2.0+ 或 PlatformIO
-   - 相关依赖库
+[API 契约](docs/API_CONTRACT.md) · [后端选型](docs/BACKEND_OPTIONS.md) · [任务清单](docs/P0-P3_TASKS.md) ·
+[优化检查](docs/OPTIMIZATION_CHECKLIST.md) · [仿真方案](docs/SIMULATOR_STRATEGY.md) ·
+[静态审阅](docs/STATIC_AUDIT_REPORT.md)
 
-2. **配置固件**：
-   - 修改 `code/src/coresystem/config.h` 中的配置项
-   - 设置WiFi信息和其他参数
-   - 修改管理系统API URL：
-     ```cpp
-     // 管理系统API配置
-     #define MANAGEMENT_SYSTEM_URL "http://localhost:8000"  // 管理系统API基础URL
-     #define DEVICE_REGISTER_ENDPOINT "/api/device/register"  // 设备注册端点
-     #define DEVICE_STATUS_ENDPOINT "/api/device/status"  // 设备状态上报端点
-     ```
+---
 
-3. **配置模拟器**：
-   - 如果使用模拟器测试，修改 `test/inkclock_simulator.py` 中的API配置：
-     ```python
-     # 管理系统API配置
-     self.api_config = {
-         "base_url": "http://localhost:8000",  # 管理系统API基础URL
-         "device_register_endpoint": "/api/device/register",
-         "device_status_endpoint": "/api/device/status"
-     }
-     ```
+## 已知限制
 
-3. **编译上传**：
-   - 编译固件
-   - 上传到开发板
+如实列出，不粉饰：
 
-### 3. 首次使用
+| 限制 | 影响 | 说明 |
+|---|---|---|
+| **功能模块未生效** | 设备能启动、能出画面，但显示/按键/场景等模块层未接入 | 模块注册表全工程零调用；打开会暴露一批未实现的符号（`PowerManager::updatePowerState`、两套同名 `PluginManager`、若干未定义的全局实例）。修复中 |
+| `display_manager.cpp` 165 KB | 130+ 个绘制函数按屏幕尺寸重复 | 待解耦 |
+| 14 个前端页面静态 | `device-screen-*` 布局配置页无接口 | 待对接 |
+| 远程 D1 未接 | Worker 版仅本地可用 | 待部署 |
+| Flash 占用 78–81% | 显示驱动只能二选一；C3 已达 81.1% | 空间换功能，权衡中 |
 
-1. 通电后，设备会进入WiFi配置模式
-2. 使用手机连接设备创建的WiFi热点（名称：InkClock-XXXX）
-3. 在浏览器中访问 `192.168.4.1`，进入配置页面
-4. 配置WiFi网络和其他参数
-5. 保存配置后，设备会重启并连接到互联网
-6. 设备会自动获取时间、天气等信息，并显示在屏幕上
+---
 
-### 4. 日常使用
+## 贡献
 
-- **查看信息**：设备会自动循环显示不同的信息页面
-- **手动切换**：按下设备上的按钮可以手动切换页面
-- **人体感应**：当有人靠近时，设备会自动唤醒并显示当前时间
-- **低功耗模式**：无人时，设备会自动进入低功耗模式，减少刷新频率
-- **远程控制**：使用手机APP或Web界面可以远程控制设备
+提交 Issue、Pull Request、完善文档、反馈硬件兼容性都欢迎。
 
-## 固件更新
+**代码风格**：类名大驼峰，方法/变量小驼峰，常量全大写；
+类与方法用 Doxygen 注释；单方法不超过 100 行。
 
-### 1. OTA更新
+**改代码前请先跑** `scripts\verify.cmd`，确认基线是绿的。
 
-1. 在Web配置页面上传新的固件文件
-2. 设备会自动下载并更新固件
-3. 更新完成后，设备会自动重启
-
-### 2. GitHub更新
-
-1. 在配置页面设置GitHub仓库地址和分支
-2. 设备会定期检查更新并自动下载安装
-
-### 3. 固件更新安全机制
-
-- SHA-256哈希验证，确保固件完整性
-- 固件签名验证，防止恶意固件
-- 双分区机制，支持更新失败回滚
-- 自动备份和恢复关键配置
-- 电源稳定性检查，防止低电压更新
-- 内存不足检查，防止内存溢出
-
-## 开发环境设置
-
-### 1. Arduino IDE
-
-1. 安装Arduino IDE 2.0+
-2. 安装ESP32/ESP8266板支持
-3. 安装依赖库：
-   - Adafruit_GFX_Library
-   - GxEPD2
-   - DHT-sensor-library
-   - Adafruit_BME280_Library
-   - ArduinoJson
-   - WiFiManager
-   - NTPClient
-
-### 2. PlatformIO（推荐）
-
-**图形界面**：安装 VS Code 与 PlatformIO 插件，打开 `code/` 目录即可。
-
-**命令行**（无需 VS Code，适合 CI）：
-
-```bash
-cd code
-
-# 编译（三个目标平台）
-python -m platformio run -e esp32-wroom-32   # ESP32 DevKit，主力目标
-python -m platformio run -e esp32-c3-devkitc-02
-python -m platformio run -e nodemcuv2        # ESP8266，RAM 紧张
-
-# 仿真专用环境（额外打开启动埋点）
-python -m platformio run -e esp32-wokwi
-```
-
-> Windows 上建议用 `python -m platformio` 而非直接 `platformio`，可规避部分
-> 应用控制策略（Device Guard）对可执行文件的拦截。
-
-**主要依赖版本**（见 `code/platformio.ini`）：
-
-| 库 | 版本 | 用途 |
-|----|------|------|
-| `zinggjm/GxEPD2` | ^1.6.7 | 墨水屏驱动 |
-| `bodmer/TFT_eSPI` | ^2.5.43 | TFT 驱动 |
-| `adafruit/Adafruit GFX Library` | ^1.12.4 | 图形基类 |
-| `bblanchon/ArduinoJson` | ^7.4.2 | JSON 解析 |
-| `bitbank2/PNGdec` | ^1.1.0 | PNG 解码 |
-| `bitbank2/JPEGDEC` | ^1.0.2 | JPEG 解码 |
-
-**分区表**：`code/partitions_inkclock.csv` 定义了 1.375MB 的 SPIFFS 分区，
-必须在各 env 中通过 `board_build.partitions` 显式引用。使用默认分区表会导致
-`SPIFFS.begin()` 返回 `ESP_ERR_NOT_FOUND (-10025)`，配置无法持久化。
-
-### 3. 一条命令跑全套检查
-
-```bash
-cd code
-scripts\verify.cmd
-```
-
-分六个阶段执行：逻辑自测 → 编译 → PHP 语法 → 后端冒烟 → 前端 JS → 仿真启动断言。
-
-### 4. Wokwi 仿真
-
-无需真实硬件即可运行固件并在浏览器中看到界面与串口输出：
-
-```bash
-scripts\sim_live.cmd          # 启动可视化仿真
-scripts\run_sim.cmd           # 串口模式
-scripts\run_sim.cmd shot      # 跑一次并截图
-```
-
-仿真需要 `WOKWI_CLI_TOKEN` 环境变量（个人凭据，不写入仓库）。
-详见 [docs/SIMULATION.md](docs/SIMULATION.md)。
-
-## 故障排除
-
-### 1. 常见问题
-
-| 问题 | 可能原因 | 解决方案 |
-|------|---------|----------|
-| 设备无法启动 | 电源问题 | 检查电源连接和电压 |
-| WiFi无法连接 | WiFi密码错误 | 重新配置WiFi信息 |
-| 屏幕不显示 | 墨水屏连接错误 | 检查墨水屏连接 |
-| 传感器无数据 | 传感器连接错误 | 检查传感器连接 |
-| 固件更新失败 | 网络问题 | 检查网络连接并重试 |
-
-### 2. 恢复出厂设置
-
-- **软恢复**：通过Web页面触发
-- **硬恢复**：长按按键5秒以上触发
-
-## 技术支持
-
-如有问题，请参考相关文档或联系项目维护者。
-
-## 贡献指南
-
-欢迎大家参与InkClock项目的开发和贡献！
-
-### 贡献方式
-
-1. **提交Issue**：报告bug、提出新功能建议
-2. **提交Pull Request**：修复bug、实现新功能
-3. **完善文档**：更新README、添加注释、编写教程
-4. **测试反馈**：测试硬件兼容性、报告测试结果
-
-### 代码规范
-
-1. **命名规范**：
-   - 类名：使用大驼峰命名法，如`DisplayManager`
-   - 方法名：使用小驼峰命名法，如`updateDisplay`
-   - 变量名：使用小驼峰命名法，如`screenWidth`
-   - 常量名：使用全大写，下划线分隔，如`MAX_REFRESH_INTERVAL`
-
-2. **注释规范**：
-   - 类和方法使用Doxygen风格注释
-   - 复杂代码段添加详细注释
-   - 关键变量和常量添加注释
-
-3. **代码结构**：
-   - 每个文件只包含一个主要类
-   - 方法长度不超过100行
-   - 合理使用命名空间
-   - 避免全局变量，使用单例模式或依赖注入
+---
 
 ## 许可证
 
-InkClock项目采用MIT许可证，详见LICENSE文件。
-
-## 致谢
-
-感谢所有为InkClock项目做出贡献的开发者和用户！
+[MIT](LICENSE)。
