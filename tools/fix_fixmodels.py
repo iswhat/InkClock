@@ -1,6 +1,6 @@
 import pathlib
 
-p = pathlib.Path(r"E:\QwenPaw Documents\InkClock\webserver\fix_models.php")
+p = pathlib.Path(__file__).resolve().parent.parent / "webserver_php" / "src" / "Database" / "fix_models.php"
 s = p.read_bytes().decode("utf-8", errors="surrogateescape")
 orig = s
 

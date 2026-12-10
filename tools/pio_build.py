@@ -1,6 +1,6 @@
 import subprocess, pathlib, sys, time
 
-BASE = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE = pathlib.Path(__file__).resolve().parent.parent
 CODE = BASE / "code"
 LOG = BASE / "tools" / "pio_build_esp32.log"
 

@@ -2,9 +2,9 @@
 """对比测试：直连 vs 代理，验证 500 是否由连接复用/keep-alive 引起"""
 import http.client, json, pathlib, socket, subprocess, time, urllib.request
 
-BASE_DIR = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 PHP = BASE_DIR / "tools" / "php" / "php.exe"
-WS = BASE_DIR / "webserver"
+WS = BASE_DIR / "webserver_php"
 ERRL = BASE_DIR / "tools" / "php_server.err.log"
 KEY = "0a1857e6117f11d2d4312443e18bdadae70aa1d5acbb3e73f6e610118aad2dfc"
 

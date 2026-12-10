@@ -3,8 +3,8 @@
 import json, pathlib, re, sqlite3, sys, urllib.request, urllib.error
 
 BASE = "http://127.0.0.1:8899"
-ROOT = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
-DB = ROOT / "webserver" / "db" / "inkclock.db"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DB = ROOT / "webserver_php" / "db" / "inkclock.db"
 results = []
 
 
@@ -93,7 +93,7 @@ summary = {"total": len(results),
 for r in results:
     summary["codes"][str(r["status"])] = summary["codes"].get(str(r["status"]), 0) + 1
 
-out = ROOT / "docs" / "_smoke_raw.json"
+out = ROOT / "temp" / "_smoke_raw.json"
 out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 print("\n" + "=" * 72)
 print("状态码分布:", summary["codes"])

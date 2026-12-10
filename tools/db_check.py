@@ -2,8 +2,8 @@
 """SQLite 数据库结构与初始化验证（只读分析 + 沙箱初始化测试）"""
 import json, pathlib, re, sqlite3, subprocess, sys
 
-BASE = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
-WS = BASE / "webserver"
+BASE = pathlib.Path(__file__).resolve().parent.parent
+WS = BASE / "webserver_php"
 DB = WS / "db" / "inkclock.db"
 PHP = BASE / "tools" / "php" / "php.exe"
 report = {}
@@ -54,6 +54,6 @@ print("\nuser_settings 存在:", report["user_settings_present"])
 if us:
     print("  列:", report["user_settings_columns"])
 
-(BASE / "docs" / "_db_struct.json").write_text(
+(BASE / "temp" / "_db_struct.json").write_text(
     json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 print("\n已写出 docs/_db_struct.json")

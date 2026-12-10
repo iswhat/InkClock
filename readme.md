@@ -205,12 +205,43 @@ scripts\verify.cmd backend      # 只跑服务端
 |---|---|---|
 | 1 逻辑自测 | Python 参考实现 + 源码一致性 | ✅ |
 | 2 编译 | 交叉编译器真实翻译单元 | ✅ |
-| 3 PHP 语法 | 全量 `php -l`（94 文件） | ✅ 0 错 |
+| 3 PHP 语法 | 全量 `php -l`（71 文件） | ✅ 0 错 |
 | 4 服务端冒烟 | 真实启动 + 接口探测 | ✅ |
 | 5 前端 | 内联 JS 语法 | ✅ |
 | 6 仿真 | Wokwi 启动断言 | ⚠️ 需 token |
 
-工具链随仓库提供（`tools/php`、`tools/node`、`tools/qemu`、`tools/wokwi`），无需额外安装。
+### 工具链
+
+本地二进制**不入库**（曾经入库过，导致 clone 一个 5 万行源码的项目要下 238 MB）。
+首次检出后按需补齐：
+
+```cmd
+python scripts\setup_toolchain.py          # QEMU 仿真器（约 72 MB）
+python scripts\setup_toolchain.py --check  # 只检查，不下载
+```
+
+| 工具 | 位置 | 获取方式 |
+|---|---|---|
+| QEMU | `tools/qemu/` | `scripts\setup_toolchain.py` |
+| PHP | `tools/php/` | 自行下载 PHP 8.3 NTS，解压到该目录 |
+| Node | `tools/node/` | 自行下载，或系统安装 |
+| Wokwi CLI | `tools/wokwi/` | `npm i -g @wokwi/cli`，需个人 token |
+
+仿真本身不依赖下载 —— 若 `tools/qemu/` 已存在，脚本直接跳过。
+
+### 运维脚本
+
+后台的一次性/运维脚本不在 `webserver_php/` 根目录（那里只有 `index.php`），
+而在 `webserver_php/tools/maintenance/`，且强制只能命令行运行：
+
+```cmd
+php webserver_php/tools/maintenance/reset_password.php <用户名> <新密码>
+php webserver_php/tools/maintenance/check_password.php <用户名> [待校验密码]
+```
+
+网页访问这些脚本会直接 403。`webserver_php/.htaccess` 与
+`webserver_php/nginx-security.conf` 另外从 Web 层封死了 `tools/`、
+数据库文件与隐藏文件 —— 两道防线，防止有人图省事把脚本放回根目录。
 
 ---
 
@@ -233,7 +264,10 @@ InkClock/
 │   ├── schema.sql           # 17 张表
 │   └── src/                 # 118 条路由
 ├── scripts/                 # 编译、仿真、验证脚本
-├── tools/                   # 随仓库提供的工具链
+├── tools/                   # 开发工具（本地二进制不入库）
+│   ├── generate_firmware.py # 配置驱动的固件裁剪
+│   ├── php_lint.py          # 语法检查
+│   └── qemu/                # setup_toolchain.py 生成
 ├── doc/                     # 用户与硬件文档（中英）
 └── docs/                    # 工程文档
 ```

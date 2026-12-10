@@ -2,9 +2,9 @@
 """在本地端口前置代理，抓取 PHP 内置服务器返回的原始字节，定位 500 来源"""
 import json, pathlib, socket, subprocess, threading, time, urllib.request, urllib.error
 
-BASE_DIR = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 PHP = BASE_DIR / "tools" / "php" / "php.exe"
-WS = BASE_DIR / "webserver"
+WS = BASE_DIR / "webserver_php"
 UP = ("127.0.0.1", 8899)
 LPORT = 8898
 ERRL = BASE_DIR / "tools" / "php_server.err.log"

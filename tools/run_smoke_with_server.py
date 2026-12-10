@@ -2,9 +2,9 @@
 """启动 PHP 内置服务器 -> 立即执行全部 HTTP 冒烟测试 -> 收集日志 -> 关闭服务器"""
 import json, pathlib, sqlite3, subprocess, sys, time, urllib.request, urllib.error
 
-BASE_DIR = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 PHP = BASE_DIR / "tools" / "php" / "php.exe"
-WS = BASE_DIR / "webserver"
+WS = BASE_DIR / "webserver_php"
 DB = WS / "db" / "inkclock.db"
 ROOT_URL = "http://127.0.0.1:8899"
 OUT_LOG = BASE_DIR / "tools" / "php_server.out.log"
@@ -130,7 +130,7 @@ summary = {"total": len(results), "codes": {},
            "results": results}
 for r in results:
     summary["codes"][str(r["status"])] = summary["codes"].get(str(r["status"]), 0) + 1
-(BASE_DIR / "docs" / "_smoke_raw.json").write_text(
+(BASE_DIR / "temp" / "_smoke_raw.json").write_text(
     json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 print("\n" + "=" * 72)
 print("状态码分布:", summary["codes"], " 5xx:", len(summary["server_errors"]))
