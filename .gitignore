@@ -27,8 +27,9 @@ tools/qemu-*.tar.*
 
 # 工具安装包下载缓存 —— 用到时重新下载即可，不值得进版本库
 tools/dl/
-tools/cppcheck/
-tools/cppcheck_ext/
+
+# cppcheck 静态检查工具：项目自带的工具链组成部分，保留入库
+# （cppcheck.exe 依赖同目录的 Qt6 DLL，拆开就没法用，只能整体跟踪）
 
 # 主机侧模拟器编译产物
 test/build/
