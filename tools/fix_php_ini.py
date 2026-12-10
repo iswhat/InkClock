@@ -1,6 +1,8 @@
 import re, pathlib
 
-ini = pathlib.Path(r"E:\QwenPaw Documents\InkClock\tools\php\php.ini")
+# 路径按脚本自身位置推断（本文件在 tools/ 下）
+TOOLS = pathlib.Path(__file__).resolve().parent
+ini = TOOLS / "php" / "php.ini"
 src = ini.read_text(encoding="utf-8", errors="replace")
 lines = src.splitlines()
 
@@ -32,7 +34,9 @@ out += [
     "display_startup_errors = On",
     "error_reporting = E_ALL",
     "log_errors = On",
-    'error_log = "E:/QwenPaw Documents/InkClock/tools/php/php_errors.log"',
+    # error_log 用相对路径：php.ini 里的相对路径相对 PHP 的工作目录，
+    # 写死绝对路径会让整份配置换个 clone 位置就失效。
+    'error_log = "php_errors.log"',
     "upload_max_filesize = 32M",
     "post_max_size = 32M",
 ]

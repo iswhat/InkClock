@@ -33,7 +33,7 @@ Four parts, all talking HTTP + JSON:
 | Part | Directory | Stack | Size | Status |
 |---|---|---|---|---|
 | **Firmware** | `code/` | C++ / PlatformIO / Arduino | 181 files · 51k lines | builds on 3 targets (measured) |
-| **Backend A** | `webserver_php/` | PHP 8.3 + SQLite | 94 files · 21k lines | running, 118 routes |
+| **Backend A** | `webserver_php/` | PHP 8.3 + SQLite | 71 files · 21k lines | running, 118 routes |
 | **Backend B** | `webserver_worker/` | TypeScript + Workers + D1 | 27 files · 4.5k lines | complete, local only |
 | **Frontend** | `webserver_php/public/` | plain HTML/JS/CSS | 34 pages + 21 JS | some pages unconnected |
 
@@ -141,7 +141,7 @@ cd webserver_php
 php -S 0.0.0.0:8000 -t public
 ```
 
-- 94 PHP files, zero syntax errors
+- 71 PHP files, zero syntax errors
 - Auth handled centrally by `ApiAuthMiddleware`, mounted in `public/index.php`,
   with a whitelist for public endpoints
 - SQLite database, no daemon
@@ -213,13 +213,46 @@ scripts\verify.cmd backend      # backend only
 |---|---|---|
 | 1 Logic | Python reference impl + source consistency | ✅ |
 | 2 Compile | real translation units, cross compiler | ✅ |
-| 3 PHP lint | full `php -l`, 94 files | ✅ 0 errors |
+| 3 PHP lint | full `php -l`, 71 files | ✅ 0 errors |
 | 4 Backend smoke | real boot + endpoint probes | ✅ |
 | 5 Frontend | inline JS syntax | ✅ |
 | 6 Simulation | Wokwi boot assertions | ⚠️ needs token |
 
-Toolchains ship with the repo (`tools/php`, `tools/node`, `tools/qemu`,
-`tools/wokwi`) — nothing to install.
+### Toolchain
+
+Local binaries are **not** committed (they once were, which meant cloning a
+50k-line source tree pulled 238 MB). Fetch what you need after checkout:
+
+```cmd
+python scripts\setup_toolchain.py          # QEMU emulator (~72 MB)
+python scripts\setup_toolchain.py --check  # check only, no download
+```
+
+| Tool | Location | How to get it |
+|---|---|---|
+| QEMU | `tools/qemu/` | `scripts\setup_toolchain.py` |
+| PHP | `tools/php/` | download PHP 8.3 NTS, unpack here |
+| Node | `tools/node/` | download, or install system-wide |
+| Wokwi CLI | `tools/wokwi/` | `npm i -g @wokwi/cli`, needs a personal token |
+
+Simulation itself needs no download — if `tools/qemu/` already exists the
+script exits immediately.
+
+### Maintenance scripts
+
+One-off and maintenance scripts are not in the `webserver_php/` root
+(only `index.php` lives there). They sit in `webserver_php/tools/maintenance/`
+and refuse to run over HTTP:
+
+```cmd
+php webserver_php/tools/maintenance/reset_password.php <user> <new-password>
+php webserver_php/tools/maintenance/check_password.php <user> [password-to-check]
+```
+
+Requesting them through a browser returns 403.
+`webserver_php/.htaccess` and `webserver_php/nginx-security.conf` additionally
+block `tools/`, database files and dotfiles at the web layer — two independent
+layers, so a stray script dropped back into the root still can't be reached.
 
 ---
 
@@ -242,7 +275,7 @@ InkClock/
 │   ├── schema.sql           # 17 tables
 │   └── src/                 # 118 routes
 ├── scripts/                 # build, simulation, verification
-├── tools/                   # bundled toolchains
+├── tools/                   # dev tools (binaries not committed)
 ├── doc/                     # user & hardware docs (zh + en)
 └── docs/                    # engineering docs
 ```

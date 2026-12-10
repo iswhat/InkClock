@@ -2,9 +2,9 @@
 """定位 500 错误：直接从响应体/服务器 stderr 抓取 PHP 堆栈"""
 import json, pathlib, subprocess, time, urllib.request, urllib.error
 
-BASE_DIR = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 PHP = BASE_DIR / "tools" / "php" / "php.exe"
-WS = BASE_DIR / "webserver"
+WS = BASE_DIR / "webserver_php"
 URL = "http://127.0.0.1:8899"
 ERR_LOG = BASE_DIR / "tools" / "php_server.err.log"
 

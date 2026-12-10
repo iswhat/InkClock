@@ -19,6 +19,21 @@ tools/node/
 tools/php/
 tools/wokwi/
 
+# QEMU 仿真器 —— scripts/setup_toolchain.py 会从 tools/dl/ 里的压缩包解出
+# （曾误入库 137MB，含两个 68MB 的 qemu-system-xtensa.exe）
+tools/qemu/
+tools/qemu-xtensa.tar.xz
+tools/qemu-*.tar.*
+
+# 工具安装包下载缓存 —— 用到时重新下载即可，不值得进版本库
+tools/dl/
+tools/cppcheck/
+tools/cppcheck_ext/
+
+# 主机侧模拟器编译产物
+test/build/
+test/dist/
+
 # ---- 编译日志 ----
 *.log
 code/p_*.log

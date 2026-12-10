@@ -1,8 +1,8 @@
 import subprocess, pathlib, time, os
 
-BASE = pathlib.Path(r"E:\QwenPaw Documents\InkClock")
+BASE = pathlib.Path(__file__).resolve().parent.parent
 PHP = BASE / "tools" / "php" / "php.exe"
-WS = BASE / "webserver"
+WS = BASE / "webserver_php"
 
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 DETACHED_PROCESS = 0x00000008

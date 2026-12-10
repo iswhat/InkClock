@@ -1,6 +1,6 @@
 import pathlib
 
-p = pathlib.Path(r"E:\QwenPaw Documents\InkClock\webserver\src\Utils\Database.php")
+p = pathlib.Path(__file__).resolve().parent.parent / "webserver_php" / "src" / "Utils" / "Database.php"
 raw = p.read_bytes()
 s = raw.decode("utf-8", errors="surrogateescape")
 

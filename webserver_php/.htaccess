@@ -1,0 +1,26 @@
+# webserver_php 根目录访问控制
+#
+# 背景：2026-12 之前，这里有 23 个运维/诊断脚本直接暴露在根目录，
+# 其中 reset_password.php 一次 GET 请求就能改写管理员密码，
+# check_password.php 会回显 password_hash。脚本已迁到 tools/maintenance/，
+# 并在每个文件顶部加了 PHP_SAPI !== 'cli' 守卫；这里再加一层 Web 层拦截，
+# 避免以后有人图省事又把脚本放回根目录。
+
+# 禁止直接访问数据库、日志、配置、备份
+<FilesMatch "\.(db|sqlite|sqlite3|sql|log|bak|ini|env|json|lock)$">
+    Require all denied
+</FilesMatch>
+
+# 禁止访问 tools/ 目录（运维脚本只能 CLI 运行）
+RedirectMatch 403 ^/tools/.*$
+
+# 禁止目录列表
+Options -Indexes
+
+# 隐藏版本信息
+ServerSignature Off
+
+# 禁止访问隐藏文件（.git / .env 等），.htaccess 自身除外
+<FilesMatch "^\.(?!htaccess)">
+    Require all denied
+</FilesMatch>
