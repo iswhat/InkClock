@@ -224,10 +224,38 @@ python scripts\setup_toolchain.py --check  # 只检查，不下载
 |---|---|---|
 | QEMU | `tools/qemu/` | `scripts\setup_toolchain.py` |
 | PHP | `tools/php/` | 自行下载 PHP 8.3 NTS，解压到该目录 |
-| Node | `tools/node/` | 自行下载，或系统安装 |
+| Node | `D:\Program Files\nodejs` | `winget install OpenJS.NodeJS.LTS --location "D:\Program Files\nodejs"` |
 | Wokwi CLI | `tools/wokwi/` | `npm i -g @wokwi/cli`，需个人 token |
 
 仿真本身不依赖下载 —— 若 `tools/qemu/` 已存在，脚本直接跳过。
+
+### Worker 的验证（需要 Node）
+
+`webserver_worker/` 是 Cloudflare Workers 实现，有两层验证，都已可直接运行：
+
+```cmd
+cd webserver_worker
+npm run typecheck                    :: tsc --noEmit，类型检查
+
+cd ..
+python scripts\test_worker_e2e.py     :: 启动本地 wrangler，跑安全回归测试
+```
+
+`test_worker_e2e.py` 会自动找 Node（默认 `D:\Program Files\nodejs`，
+可用 `--node <目录>` 指定），启动 `wrangler dev --local`，跑完 12 项断言后关闭进程。
+覆盖：重置密码令牌不可猜测、设备 API Key 不能越权、无凭证被拒、
+普通用户 JWT 不能访问 admin 接口、以及注册/登录正常路径未被破坏。
+
+首次运行前需要初始化本地 D1：
+
+```cmd
+cd webserver_worker
+npx wrangler d1 execute inkclock --local --file=./schema.sql
+```
+
+> 注意：这两项检查目前是手工执行，尚未接入 CI。改动 Worker 后请至少跑一遍
+> `npm run typecheck` —— 它抓到过静态阅读漏掉的真实编译错误
+> （`user.ts` 里 import 与本地同名函数冲突，TS2440）。
 
 ### 运维脚本
 

@@ -242,7 +242,26 @@ typedef enum {
   #define TFT_BL      -1   // 背光，-1 表示常亮
 #endif
 
-// Sensor macros
+// ===========================================================================
+// 功能开关
+// ===========================================================================
+//
+// 【重要】开关分两类，含义完全不同：
+//
+//   1. 有位开关（生效中）—— 有 `#if` / `#else` 真正消费它，改值会改变固件。
+//      改之前先 grep 确认；标了"生效中"的都是核实过的。
+//
+//   2. 预留位开关（未接线）—— 只有定义，全工程没有任何 `#if` 读它。改值
+//      不影响编译产物。它们存在的意义是记录"这块硬件/功能在产品规划里
+//      算哪一档"，最终应由 `/config/hardware.json` 的硬件组合驱动，
+//      而不是编译期宏。在配置系统落地前，保持为 0 以免造成"已支持"的误解。
+//
+// 判据来源：scripts/check_flags.py 会列出每个开关的真实消费点。
+// 新增开关时请同步跑一次，别让"声明了但没接线"的开关悄悄出现。
+
+// --- 传感器：预留位 ---
+// 传感器不由编译期开关决定。SensorRegistry 在运行期按硬件组合动态注册，
+// 见 main.cpp 的"注册传感器驱动"。这些宏没有任何消费者，保留仅作规划记录。
 #define ENABLE_DHT22 0
 #define ENABLE_AM2302 0
 #define ENABLE_SHT20 0
@@ -266,39 +285,54 @@ typedef enum {
 #define ENABLE_LPS25HB 0
 #define ENABLE_BMP388 0
 
-// Hardware module macros
-#define ENABLE_TF_CARD 1
+// --- 硬件模块 ---
+#define ENABLE_TF_CARD 1            // 生效中：main.cpp 条件编译 SD 初始化
+
+// --- 摄像头型号：预留位，且与 CURRENT_HARDWARE_MODEL 重复 ---
+// 真正的型号判据是 CURRENT_HARDWARE_MODEL（见 camera_manager.cpp 的
+// HARDWARE_MODEL_ESP32_CAM 比较）。这四个开关没有任何消费者，改它们
+// 不会改变编译出的固件 —— 要加摄像头型号请扩展 HARDWARE_MODEL_*。
 #define ENABLE_CAMERA_GC0308 0
 #define ENABLE_CAMERA_OV2640 0
 #define ENABLE_CAMERA_OV5640 0
 #define ENABLE_CAMERA_ESP32_CAM 0
 
-// Feature macros
-#define ENABLE_FONT 1
-#define ENABLE_AUDIO 1
-#define ENABLE_TEXT_MESSAGE 1
-#define ENABLE_VIDEO_MESSAGE 0
-#define ENABLE_TEMPERATURE_HUMIDITY_DISPLAY 0
-#define ENABLE_FIRMWARE 1
-#define ENABLE_VOICE_MESSAGE 0
-#define ENABLE_MOTION_SAVING 0
-#define ENABLE_BLUETOOTH 0
-#define ENABLE_WEBCLIENT 1
-#define ENABLE_FIRE_ALARM 0
-#define ENABLE_LIGHT_SAVING 0
-#define ENABLE_PLUGIN 1
-#define ENABLE_TOUCH 0
-#define ENABLE_GAS_ALARM 0
-#define ENABLE_WIFI 1
+// --- 功能 ---
+#define ENABLE_FONT 1               // 生效中：main.cpp
+#define ENABLE_AUDIO 1              // 生效中：main.cpp
+#define ENABLE_FIRMWARE 1           // 生效中：main.cpp
+#define ENABLE_BLUETOOTH 0          // 生效中：bluetooth_manager / scene_manager
+#define ENABLE_WEBCLIENT 1          // 生效中：main.cpp
+#define ENABLE_PLUGIN 1             // 生效中：scene_manager / dependency_injection
+#define ENABLE_TOUCH 0              // 生效中：main.cpp
+#define ENABLE_WIFI 1               // 生效中：scene_manager
 
-// 与 main.cpp 条件编译保持一致的附加功能开关（统一在 config.h 管理，避免重复定义）
-#define ENABLE_CAMERA 1
-#define ENABLE_STOCK 1
-#define ENABLE_MESSAGE 1
-#define ENABLE_SCENE 1
-#define ENABLE_IPV6 1
-#define ENABLE_TF_CARD_MANAGEMENT 1
-#define ENABLE_ALARM_DISPLAY 1
+// --- 告警与消息：预留位 ---
+// 均为 0 且无消费者。注意 ENABLE_TEXT_MESSAGE 原为 1，但没有任何代码
+// 依据它启用功能，属于"声明已支持、实际未实现"，已归零。
+#define ENABLE_TEXT_MESSAGE 0
+#define ENABLE_VIDEO_MESSAGE 0
+#define ENABLE_VOICE_MESSAGE 0
+#define ENABLE_FIRE_ALARM 0
+#define ENABLE_GAS_ALARM 0
+#define ENABLE_TEMPERATURE_HUMIDITY_DISPLAY 0
+
+// --- 节能：预留位 ---
+// 无消费者。低功耗逻辑目前在 PowerManager 里独立实现，不看这两个宏。
+#define ENABLE_MOTION_SAVING 0
+#define ENABLE_LIGHT_SAVING 0
+
+// --- 与 main.cpp 条件编译保持一致的附加功能开关 ---
+#define ENABLE_CAMERA 1             // 生效中：camera_manager / main.cpp
+#define ENABLE_STOCK 1              // 生效中：web_server / module_wrappers
+#define ENABLE_MESSAGE 1            // 生效中：web_server / module_wrappers
+#define ENABLE_SCENE 1              // 生效中：module_wrappers / main.cpp
+#define ENABLE_IPV6 1               // 生效中：main.cpp
+#define ENABLE_ALARM_DISPLAY 1      // 生效中：display_manager
+
+// 预留位。TF 卡管理功能由 ENABLE_TF_CARD 与 StorageManager 承载，
+// 这个宏原为 1 却无人消费，改了也不影响固件。
+#define ENABLE_TF_CARD_MANAGEMENT 0
 
 // ============ 硬件型号标识 ============
 // 注意：这些宏必须始终有定义。若某个标识符未定义，预处理器会按 0 参与比较，
