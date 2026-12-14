@@ -158,8 +158,8 @@ async function batchAddPushLogs(ctx: RequestContext): Promise<Response> {
 export const pushTaskRoutes: Route[] = [
   { method: 'POST', pattern: '/api/push_task', handler: createPushTask, auth: 'admin' },
   { method: 'GET', pattern: '/api/push_task', handler: getPushTasks, auth: 'user' },
-  { method: 'POST', pattern: '/api/push_task/add_log', handler: addPushLog, auth: 'device' },
-  { method: 'POST', pattern: '/api/push_task/batch_log', handler: batchAddPushLogs, auth: 'device' },
+  { method: 'POST', pattern: '/api/push_task/add_log', handler: addPushLog, auth: 'user_or_device' },
+  { method: 'POST', pattern: '/api/push_task/batch_log', handler: batchAddPushLogs, auth: 'user_or_device' },
   { method: 'GET', pattern: '/api/push_task/:id', handler: getPushTask, auth: 'user' },
   { method: 'PUT', pattern: '/api/push_task/:id', handler: updatePushTaskStatus, auth: 'admin' },
   { method: 'DELETE', pattern: '/api/push_task/:id', handler: deletePushTask, auth: 'admin' },

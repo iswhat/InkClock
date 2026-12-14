@@ -161,9 +161,9 @@ async function updateDeviceStatus(ctx: RequestContext): Promise<Response> {
 }
 
 export const deviceRoutes: Route[] = [
-  { method: 'POST', pattern: '/api/device', handler: registerDevice, auth: 'device' },
+  { method: 'POST', pattern: '/api/device', handler: registerDevice, auth: 'user_or_device' },
   { method: 'GET', pattern: '/api/device', handler: getDevices, auth: 'user' },
-  { method: 'POST', pattern: '/api/device/status', handler: updateDeviceStatus, auth: 'device' },
+  { method: 'POST', pattern: '/api/device/status', handler: updateDeviceStatus, auth: 'user_or_device' },
   { method: 'GET', pattern: '/api/device/:id', handler: getDevice, auth: 'user' },
   { method: 'DELETE', pattern: '/api/device/:id', handler: deleteDevice, auth: 'user' },
 ];

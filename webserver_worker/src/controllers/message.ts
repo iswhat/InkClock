@@ -172,7 +172,7 @@ async function syncMessages(ctx: RequestContext): Promise<Response> {
 }
 
 export const messageRoutes: Route[] = [
-  { method: 'POST', pattern: '/api/message', handler: sendMessage, auth: 'device' },
+  { method: 'POST', pattern: '/api/message', handler: sendMessage, auth: 'user_or_device' },
   { method: 'GET', pattern: '/api/message/:deviceId', handler: getMessages, auth: 'user' },
   { method: 'GET', pattern: '/api/message/:deviceId/unread', handler: getUnreadMessages, auth: 'device' },
   { method: 'GET', pattern: '/api/message/:deviceId/pending', handler: getPendingMessages, auth: 'device' },
