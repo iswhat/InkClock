@@ -1899,14 +1899,32 @@ void loop() {
   }
 #endif
 
-  static unsigned long lastWatchdogReset = 0;
-  static const unsigned long WATCHDOG_TIMEOUT = 60000; // 看门狗超时时间，60秒
-  
+  // 软件看门狗
+  //
+  // 原来的写法是在本函数开头先把 lastWatchdogReset 置为"现在"，末尾再拿
+  // "现在 - lastWatchdogReset" 去比 60 秒。同一轮循环里这两个时刻的差值
+  // 恒等于本轮耗时，绝无可能超过 60 秒 —— 这个看门狗从写下来那天起就是死代码。
+  //
+  // 正确的判据是"距离上一轮循环开始已经过去多久"：如果某一轮卡在某个
+  // 阻塞调用里出不来，下一轮进来时这个差值就会远超阈值。
+  static unsigned long lastLoopStart = 0;
+  static const unsigned long WATCHDOG_TIMEOUT = 60000; // 单轮耗时上限，60 秒
+
+  unsigned long loopStart = platformGetMillis();
+
+  // 上一轮到现在已经过了多久？超过阈值说明某处卡死过。
+  // 第一轮 lastLoopStart 为 0，差值等于开机时刻，需要跳过。
+  if (lastLoopStart != 0 && (loopStart - lastLoopStart) > WATCHDOG_TIMEOUT) {
+    Serial.printf("[WATCHDOG] 上一轮循环耗时 %lu ms，超过阈值 %lu ms，重启\n",
+                  loopStart - lastLoopStart, WATCHDOG_TIMEOUT);
+    Serial.flush();
+    platformDelay(100);
+    platformReset();
+  }
+  lastLoopStart = loopStart;
+
   // 获取核心系统实例
   CoreSystem* coreSystem = CoreSystem::getInstance();
-  
-  // 重置软件看门狗
-  lastWatchdogReset = platformGetMillis();
   
   // 运行核心系统（底层操作系统）
   coreSystem->run();
@@ -2111,13 +2129,8 @@ void loop() {
     }
   }
   
-  // 软件看门狗检查
-  if (platformGetMillis() - lastWatchdogReset > WATCHDOG_TIMEOUT) {
-    Serial.println("软件看门狗超时，系统将重启");
-    Serial.flush();
-    platformDelay(1000);
-    platformReset(); // 重启系统
-  }
+  // 软件看门狗的超时判定已移到函数开头（见那里的注释）：
+  // 本轮结束时无法判断"本轮是否超时"，只能由下一轮进来时回头看。
   
   // 定期监控硬件资源使用情况
   static unsigned long lastHardwareMonitor = 0;

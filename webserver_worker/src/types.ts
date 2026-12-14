@@ -60,5 +60,5 @@ export interface Route {
   pattern: string;
   handler: Handler;
   /** 是否需要登录态（JWT 或 API Key） */
-  auth?: 'none' | 'user' | 'admin' | 'device';
+  auth?: 'none' | 'user' | 'admin' | 'device' | 'user_or_device';
 }

@@ -35,12 +35,12 @@ Worker 版（`webserver_worker/`）**共同遵循**的接口契约。
 | `POST` | `/api/user/settings/reset` | `resetSettings` | user |
 | `GET` | `/api/user/profile` | `getProfile` | user |
 | `PUT` | `/api/user/profile` | `updateProfile` | user |
-| `GET` | `/api/user` | `getUsers` | user |
-| `POST` | `/api/user` | `addUser` | user |
-| `GET` | `/api/user/stats` | `getUserStats` | user |
+| `GET` | `/api/user` | `getUsers` | admin |
+| `POST` | `/api/user` | `addUser` | admin |
+| `GET` | `/api/user/stats` | `getUserStats` | admin |
 | `GET` | `/api/user/{id}` | `getUser` | user |
 | `PUT` | `/api/user/{id}` | `updateUser` | user |
-| `DELETE` | `/api/user/{id}` | `deleteUser` | user |
+| `DELETE` | `/api/user/{id}` | `deleteUser` | admin |
 
 ## PluginController（14 条）
 
@@ -49,17 +49,17 @@ Worker 版（`webserver_worker/`）**共同遵循**的接口契约。
 | `GET` | `/api/plugin` | `getPlugins` | user |
 | `GET` | `/api/plugin/stats` | `getPluginStats` | user |
 | `GET` | `/api/plugin/device/{deviceId}` | `getDevicePlugins` | user |
-| `GET` | `/api/plugin/pending` | `getPendingPlugins` | user |
-| `POST` | `/api/plugin/external` | `addExternalPlugin` | user |
-| `POST` | `/api/plugin/upload` | `uploadPlugin` | user |
-| `POST` | `/api/plugin/initialize` | `initializePlugins` | user |
-| `POST` | `/api/plugin/init` | `initPluginsApi` | user |
+| `GET` | `/api/plugin/pending` | `getPendingPlugins` | admin |
+| `POST` | `/api/plugin/external` | `addExternalPlugin` | admin |
+| `POST` | `/api/plugin/upload` | `uploadPlugin` | admin |
+| `POST` | `/api/plugin/initialize` | `initializePlugins` | admin |
+| `POST` | `/api/plugin/init` | `initPluginsApi` | admin |
 | `GET` | `/api/plugin/{id}` | `getPlugin` | user |
-| `PUT` | `/api/plugin/{id}/toggle` | `togglePlugin` | user |
-| `POST` | `/api/plugin/approve/{id}` | `approvePlugin` | user |
-| `POST` | `/api/plugin/device/{deviceId}/enable/{pluginId}` | `enablePluginForDevice` | user |
-| `POST` | `/api/plugin/device/{deviceId}/disable/{pluginId}` | `disablePluginForDevice` | user |
-| `DELETE` | `/api/plugin/{id}` | `deletePlugin` | user |
+| `PUT` | `/api/plugin/{id}/toggle` | `togglePlugin` | admin |
+| `POST` | `/api/plugin/approve/{id}` | `approvePlugin` | admin |
+| `POST` | `/api/plugin/device/{deviceId}/enable/{pluginId}` | `enablePluginForDevice` | admin |
+| `POST` | `/api/plugin/device/{deviceId}/disable/{pluginId}` | `disablePluginForDevice` | admin |
+| `DELETE` | `/api/plugin/{id}` | `deletePlugin` | admin |
 
 ## DeviceTagController（11 条）
 
@@ -87,7 +87,7 @@ Worker 版（`webserver_worker/`）**共同遵循**的接口契约。
 | `PUT` | `/api/notification/read-all` | `markAllAsRead` | user |
 | `POST` | `/api/notification/all-read` | `markAllAsRead` | user |
 | `GET` | `/api/notification/{id}` | `getNotification` | user |
-| `POST` | `/api/notification/publish` | `publishNotification` | user |
+| `POST` | `/api/notification/publish` | `publishNotification` | admin |
 | `PUT` | `/api/notification` | `markAllAsRead` | user |
 | `PUT` | `/api/notification/{id}` | `markAsRead` | user |
 | `PUT` | `/api/notification/{id}/read` | `markAsRead` | user |
@@ -112,60 +112,60 @@ Worker 版（`webserver_worker/`）**共同遵循**的接口契约。
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `POST` | `/api/firmware` | `addVersion` | user |
+| `POST` | `/api/firmware` | `addVersion` | admin |
 | `GET` | `/api/firmware` | `getAllVersions` | user |
-| `GET` | `/api/firmware/active/{model}` | `getActiveVersion` | user |
+| `GET` | `/api/firmware/active/{model}` | `getActiveVersion` | device |
 | `GET` | `/api/firmware/{id}` | `getVersion` | user |
-| `PUT` | `/api/firmware/{id}` | `updateVersion` | user |
-| `PUT` | `/api/firmware/publish/{id}` | `publishVersion` | user |
-| `POST` | `/api/firmware/{id}/deploy` | `deployVersion` | user |
-| `DELETE` | `/api/firmware/{id}` | `deleteVersion` | user |
+| `PUT` | `/api/firmware/{id}` | `updateVersion` | admin |
+| `PUT` | `/api/firmware/publish/{id}` | `publishVersion` | admin |
+| `POST` | `/api/firmware/{id}/deploy` | `deployVersion` | admin |
+| `DELETE` | `/api/firmware/{id}` | `deleteVersion` | admin |
 
 ## MessageController（7 条）
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `POST` | `/api/message` | `sendMessage` | user |
+| `POST` | `/api/message` | `sendMessage` | user_or_device |
 | `GET` | `/api/message/{deviceId}` | `getMessages` | user |
-| `GET` | `/api/message/{deviceId}/unread` | `getUnreadMessages` | user |
-| `PUT` | `/api/message/{deviceId}/read` | `markAsRead` | user |
+| `GET` | `/api/message/{deviceId}/unread` | `getUnreadMessages` | device |
+| `PUT` | `/api/message/{deviceId}/read` | `markAsRead` | device |
 | `DELETE` | `/api/message/{deviceId}/{messageId}` | `deleteMessage` | user |
-| `POST` | `/api/message/{deviceId}/sync` | `syncMessages` | user |
-| `GET` | `/api/message/{deviceId}/pending` | `getPendingMessages` | user |
+| `POST` | `/api/message/{deviceId}/sync` | `syncMessages` | device |
+| `GET` | `/api/message/{deviceId}/pending` | `getPendingMessages` | device |
 
 ## FirmwarePushTaskController（7 条）
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `POST` | `/api/push_task` | `createPushTask` | user |
+| `POST` | `/api/push_task` | `createPushTask` | admin |
 | `GET` | `/api/push_task` | `getPushTasks` | user |
 | `GET` | `/api/push_task/{id}` | `getPushTask` | user |
-| `PUT` | `/api/push_task/{id}` | `updatePushTaskStatus` | user |
-| `DELETE` | `/api/push_task/{id}` | `deletePushTask` | user |
-| `POST` | `/api/push_task/add_log` | `addPushLog` | user |
-| `POST` | `/api/push_task/batch_log` | `batchAddPushLogs` | user |
+| `PUT` | `/api/push_task/{id}` | `updatePushTaskStatus` | admin |
+| `DELETE` | `/api/push_task/{id}` | `deletePushTask` | admin |
+| `POST` | `/api/push_task/add_log` | `addPushLog` | user_or_device |
+| `POST` | `/api/push_task/batch_log` | `batchAddPushLogs` | user_or_device |
 
 ## SystemController（7 条）
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `GET` | `/api/system/settings` | `getSettings` | user |
-| `PUT` | `/api/system/settings` | `updateSettings` | user |
-| `POST` | `/api/system/settings/reset` | `resetSettings` | user |
-| `GET` | `/api/system/info` | `getSystemInfo` | user |
-| `GET` | `/api/system/database/backup` | `backupDatabase` | user |
-| `POST` | `/api/system/restart` | `restartSystem` | user |
-| `POST` | `/api/system/cache/clear` | `clearCache` | user |
+| `GET` | `/api/system/settings` | `getSettings` | admin |
+| `PUT` | `/api/system/settings` | `updateSettings` | admin |
+| `POST` | `/api/system/settings/reset` | `resetSettings` | admin |
+| `GET` | `/api/system/info` | `getSystemInfo` | admin |
+| `GET` | `/api/system/database/backup` | `backupDatabase` | admin |
+| `POST` | `/api/system/restart` | `restartSystem` | admin |
+| `POST` | `/api/system/cache/clear` | `clearCache` | admin |
 
 ## DeviceController（5 条）
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `POST` | `/api/device` | `registerDevice` | user |
+| `POST` | `/api/device` | `registerDevice` | user_or_device |
 | `GET` | `/api/device` | `getDevices` | user |
 | `GET` | `/api/device/{id}` | `getDevice` | user |
 | `DELETE` | `/api/device/{id}` | `deleteDevice` | user |
-| `POST` | `/api/device/status` | `updateDeviceStatus` | user |
+| `POST` | `/api/device/status` | `updateDeviceStatus` | user_or_device |
 
 ## ApiGatewayController（4 条）
 
@@ -180,17 +180,17 @@ Worker 版（`webserver_worker/`）**共同遵循**的接口契约。
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `GET` | `/api/config` | `getAll` | user |
-| `PUT` | `/api/config` | `update` | user |
-| `GET` | `/api/config/{key}` | `get` | user |
+| `GET` | `/api/config` | `getAll` | admin |
+| `PUT` | `/api/config` | `update` | admin |
+| `GET` | `/api/config/{key}` | `get` | admin |
 
 ## MonitoringController（3 条）
 
 | 方法 | 路径 | 处理器 | 鉴权 |
 |------|------|--------|------|
-| `GET` | `/api/monitoring/status` | `getSystemStatus` | user |
-| `GET` | `/api/monitoring/metrics` | `getApiMetrics` | user |
-| `GET` | `/api/monitoring/logs` | `getLogAnalysis` | user |
+| `GET` | `/api/monitoring/status` | `getSystemStatus` | admin |
+| `GET` | `/api/monitoring/metrics` | `getApiMetrics` | admin |
+| `GET` | `/api/monitoring/logs` | `getLogAnalysis` | admin |
 
 ## HealthController（2 条）
 
