@@ -586,19 +586,19 @@
                     const statusBtnText = notification.is_read ? '已读' : '标记为已读';
                     
                     html += `
-                        <tr data-notification-id="${esc(notification.id)}" class="${statusClass}">
+                        <tr data-notification-id="${esc(notification.id)}" class="${esc(statusClass)}">
                             <td>${esc(notification.id)}</td>
                             <td>${esc(notification.title)}</td>
-                            <td>${notification.content.substring(0, 50)}${notification.content.length > 50 ? '...' : ''}</td>
-                            <td><span class="${getTypeClass(notification.type)}"><i class="${getTypeIcon(notification.type)}"></i> ${getTypeName(notification.type)}</span></td>
-                            <td><span class="${notification.is_read ? 'text-secondary' : 'text-info'}"><i class="${statusIcon}"></i> ${statusText}</span></td>
+                            <td>${esc(notification.content.substring(0, 50))}${esc(notification.content.length > 50 ? '...' : '')}</td>
+                            <td><span class="${esc(getTypeClass(notification.type))}"><i class="${esc(getTypeIcon(notification.type))}"></i> ${esc(getTypeName(notification.type))}</span></td>
+                            <td><span class="${esc(notification.is_read ? 'text-secondary' : 'text-info')}"><i class="${esc(statusIcon)}"></i> ${esc(statusText)}</span></td>
                             <td>${esc(notification.created_at)}</td>
                             <td>
                                 <button class="btn btn-sm btn-info view-notification-btn" data-notification-id="${esc(notification.id)}">
                                     <i class="fas fa-eye"></i> 查看
                                 </button>
-                                <button class="btn btn-sm ${statusBtnClass} mark-read-btn" data-notification-id="${esc(notification.id)}" data-is-read="${esc(notification.is_read)}">
-                                    <i class="fas fa-check"></i> ${statusBtnText}
+                                <button class="btn btn-sm ${esc(statusBtnClass)} mark-read-btn" data-notification-id="${esc(notification.id)}" data-is-read="${esc(notification.is_read)}">
+                                    <i class="fas fa-check"></i> ${esc(statusBtnText)}
                                 </button>
                                 <button class="btn btn-sm btn-danger delete-notification-btn" data-notification-id="${esc(notification.id)}">
                                     <i class="fas fa-trash"></i> 删除
@@ -934,7 +934,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/notification/${notificationId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/notification/${esc(notificationId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -946,7 +946,7 @@
                         
                         const statusClass = notification.is_read ? 'text-secondary' : 'text-info';
                         const statusText = notification.is_read ? '已读' : '未读';
-                        $('#detail-notification-status').html(`<span class="${statusClass}">${statusText}</span>`);
+                        $('#detail-notification-status').html(`<span class="${esc(statusClass)}">${esc(statusText)}</span>`);
                         
                         $('#detail-notification-created').text(notification.created_at);
                         
@@ -968,7 +968,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/notification/${notificationId}/read?api_key=${apiKey}`, {
+                const response = await fetch(`/api/notification/${esc(notificationId)}/read?api_key=${esc(apiKey)}`, {
                     method: 'PUT'
                 });
                 
@@ -998,7 +998,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/notification/${notificationId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/notification/${esc(notificationId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 

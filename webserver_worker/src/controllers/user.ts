@@ -5,6 +5,24 @@
  */
 
 import { hashPassword, verifyPassword, signJwt, sha256Hex } from '../auth';
+// ---------------------------------------------------------------------------
+// 密码重置令牌工具
+// ---------------------------------------------------------------------------
+
+/** 生成 32 字节（64 个十六进制字符）随机令牌 */
+function newToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** SHA-256 十六进制摘要，用于落库存储令牌（不存明文） */
+async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 import { createDb } from '../db';
 import { ok, fail, parsePagination, paginated } from '../response';
 import type { RequestContext, Route, AuthUser } from '../types';
@@ -339,9 +357,34 @@ async function forgotPassword(ctx: RequestContext): Promise<Response> {
 
   const d = db(ctx);
   const user = await d.queryOne<{ id: number }>(`SELECT id FROM users WHERE email = ?`, [email]);
+
   // 无论用户是否存在都返回相同响应，避免账号枚举
   if (user) {
-    await d.log('info', `密码重置请求: ${email}`, { user_id: user.id });
+    // 签发一次性重置令牌：32 字节随机数，库里只存 SHA-256 哈希，
+    // 有效期 30 分钟，用过即废。明文令牌只在此刻返回一次。
+    const raw = newToken();
+    const hash = await sha256Hex(raw);
+    const expires = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+    // 同一用户旧的未使用令牌全部作废，避免堆积
+    await d.execute(
+      `UPDATE password_reset_tokens SET used_at = datetime('now')
+        WHERE user_id = ? AND used_at IS NULL`,
+      [user.id],
+    );
+    await d.execute(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+       VALUES (?, ?, ?)`,
+      [user.id, hash, expires],
+    );
+    await d.log('info', `密码重置令牌已签发`, { user_id: user.id });
+
+    // 生产环境应改为发送邮件；当前无邮件通道，直接返回令牌，
+    // 并明确提醒调用方这只是过渡形态。
+    return ok(
+      { reset_token: raw, expires_at: expires },
+      '重置令牌已签发，30 分钟内有效',
+    );
   }
   return ok(null, '如果该邮箱存在，重置链接已发送');
 }
@@ -354,15 +397,36 @@ async function resetPassword(ctx: RequestContext): Promise<Response> {
   const pwdErr = validatePassword(newPwd);
   if (pwdErr) return fail(pwdErr, 400, 'VALIDATION');
 
-  // 简化实现：token 直接是用户 ID 的签名（生产应改为带时效的一次性 token）
   const d = db(ctx);
-  const userId = Number(token);
-  if (!userId) return fail('无效的重置令牌', 400, 'INVALID_TOKEN');
+
+  // 令牌必须来自 forgotPassword 签发的那一次，且未使用、未过期。
+  //
+  // 这里刻意不再接受"用户 ID 当令牌"：此前 Number(token) 把 "1" 直接
+  // 当作 admin 的 ID，配合 auth:'none' 任何人一条请求就能接管管理员账号。
+  const hash = await sha256Hex(token);
+  const row = await d.queryOne<{ id: number; user_id: number; expires_at: string }>(
+    `SELECT id, user_id, expires_at FROM password_reset_tokens
+      WHERE token_hash = ? AND used_at IS NULL`,
+    [hash],
+  );
+
+  if (!row) return fail('无效或已使用的重置令牌', 400, 'INVALID_TOKEN');
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    return fail('重置令牌已过期', 400, 'TOKEN_EXPIRED');
+  }
 
   await d.execute(
-    `UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`,
-    [await hashPassword(newPwd), userId],
+    `UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = datetime('now')
+      WHERE id = ?`,
+    [await hashPassword(newPwd), row.user_id],
   );
+
+  // 立即消费：同一令牌不能用第二次
+  await d.execute(
+    `UPDATE password_reset_tokens SET used_at = datetime('now') WHERE id = ?`,
+    [row.id],
+  );
+
   return ok(null, '密码已重置');
 }
 

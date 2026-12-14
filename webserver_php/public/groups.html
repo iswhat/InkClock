@@ -635,22 +635,22 @@
                     html += `
                         <div class="col-md-4 col-sm-6">
                             <div class="card group-card">
-                                <div class="card-header ${colorClass} text-white">
+                                <div class="card-header ${esc(colorClass)} text-white">
                                     <div class="row">
                                         <div class="col-8">
                                             <h3 class="card-title">${esc(group.group_name)}</h3>
                                         </div>
                                         <div class="col-4 text-right">
-                                            <span class="badge bg-white text-dark">${group.device_count || 0} 设备</span>
+                                            <span class="badge bg-white text-dark">${esc(group.device_count || 0)} 设备</span>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="card-body">
-                                    <p class="card-text">${group.description || '无描述'}</p>
+                                    <p class="card-text">${esc(group.description || '无描述')}</p>
                                     <div class="mt-4">
                                         <h5>设备列表</h5>
                                         <ul class="list-group mb-3">
-                                            ${renderGroupDevices(group.devices || [])}
+                                            ${esc(renderGroupDevices(group.devices || []))}
                                         </ul>
                                     </div>
                                 </div>
@@ -699,11 +699,11 @@
                     <li class="list-group-item">
                         <div class="row">
                             <div class="col-8">
-                                ${device.device_name || device.device_id}
+                                ${esc(device.device_name || device.device_id)}
                             </div>
                             <div class="col-4 text-right">
-                                <span class="badge ${device.connection_status === 'online' ? 'bg-success' : 'bg-danger'}">
-                                    ${device.connection_status === 'online' ? '在线' : '离线'}
+                                <span class="badge ${esc(device.connection_status === 'online' ? 'bg-success' : 'bg-danger')}">
+                                    ${esc(device.connection_status === 'online' ? '在线' : '离线')}
                                 </span>
                             </div>
                         </div>
@@ -905,7 +905,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/group/${groupId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/group/${esc(groupId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -942,7 +942,7 @@
             };
             
             try {
-                const response = await fetch(`/api/group/${groupId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/group/${esc(groupId)}?api_key=${esc(apiKey)}`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'
@@ -978,7 +978,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/group/${groupId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/group/${esc(groupId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 
@@ -1014,7 +1014,7 @@
                         
                         // 获取分组设备
                         let groupDevices = [];
-                        const groupResponse = await fetch(`/api/group/${groupId}?api_key=${apiKey}`);
+                        const groupResponse = await fetch(`/api/group/${esc(groupId)}?api_key=${esc(apiKey)}`);
                         if (groupResponse.ok) {
                             const groupData = await groupResponse.json();
                             if (groupData.success) {
@@ -1028,11 +1028,11 @@
                             const isInGroup = groupDevices.some(d => d.device_id === device.device_id);
                             devicesHtml += `
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="device-${esc(device.device_id)}" value="${esc(device.device_id)}" ${isInGroup ? 'checked' : ''}>
+                                    <input class="form-check-input" type="checkbox" id="device-${esc(device.device_id)}" value="${esc(device.device_id)}" ${esc(isInGroup ? 'checked' : '')}>
                                     <label class="form-check-label" for="device-${esc(device.device_id)}">
-                                        ${device.device_name || device.device_id} 
-                                        <span class="badge ${device.connection_status === 'online' ? 'bg-success' : 'bg-danger'}">
-                                            ${device.connection_status === 'online' ? '在线' : '离线'}
+                                        ${esc(device.device_name || device.device_id)} 
+                                        <span class="badge ${esc(device.connection_status === 'online' ? 'bg-success' : 'bg-danger')}">
+                                            ${esc(device.connection_status === 'online' ? '在线' : '离线')}
                                         </span>
                                     </label>
                                 </div>
@@ -1040,7 +1040,7 @@
                         });
                         
                         $('#manage-devices-list').html(devicesHtml);
-                        $('#manage-devices-modal-label').text(`管理 ${groupName} 的设备`);
+                        $('#manage-devices-modal-label').text(`管理 ${esc(groupName)} 的设备`);
                         $('#manage-group-id').val(groupId);
                         $('#manage-devices-modal').modal('show');
                     } else {
@@ -1067,7 +1067,7 @@
             });
             
             try {
-                const response = await fetch(`/api/group/devices/${groupId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/group/devices/${esc(groupId)}?api_key=${esc(apiKey)}`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'

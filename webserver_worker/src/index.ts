@@ -107,9 +107,12 @@ export default {
       // 统一补 CORS 头（Response 已由 response.ts 带上，这里兜底）
       return res;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[${request.method} ${url.pathname}]`, err);
-      return fail(`服务器内部错误：${message}`, 500, 'INTERNAL_ERROR', origin);
+      // 细节写日志，不外泄给客户端。
+      // 原先直接把 err.message 拼进响应，等于把 SQL 语句、表名、配置项
+      // 名称（甚至 JWT_SECRET 缺失这类部署信息）直接告诉调用方。
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      console.error(`[${request.method} ${url.pathname}]`, detail);
+      return fail('服务器内部错误', 500, 'INTERNAL_ERROR', origin);
     }
   },
 

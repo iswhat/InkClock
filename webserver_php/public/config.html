@@ -318,7 +318,7 @@ async function loadConfig() {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + localStorage.getItem('api_key')
+                'Authorization': 'Bearer ' + localStorage.getItem('token')
             }
         });
         
@@ -375,7 +375,7 @@ async function saveConfig() {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + localStorage.getItem('api_key')
+                'Authorization': 'Bearer ' + localStorage.getItem('token')
             },
             body: JSON.stringify(configData)
         });
@@ -400,7 +400,7 @@ async function saveConfig() {
 function showAlert(message, type) {
     const alertContainer = document.getElementById('alertContainer');
     const alertDiv = document.createElement('div');
-    alertDiv.className = `alert alert-${type} alert-dismissible`;
+    alertDiv.className = `alert alert-${esc(type)} alert-dismissible`;
     alertDiv.innerHTML = `
         <button type="button" class="close" data-dismiss="alert">&times;</button>
         ${esc(message)}
