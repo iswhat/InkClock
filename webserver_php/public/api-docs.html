@@ -77,7 +77,7 @@
                 persistAuthorization: true,
                 requestInterceptor: (request) => {
                     // 添加API密钥到请求头（示例）
-                    const apiKey = localStorage.getItem('api_key');
+                    const apiKey = localStorage.getItem('token');
                     if (apiKey) {
                         request.headers['X-API-Key'] = apiKey;
                     }

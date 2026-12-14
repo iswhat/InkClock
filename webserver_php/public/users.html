@@ -668,13 +668,13 @@
                     const roleBtnClass = user.role === 'admin' ? 'btn-info' : 'btn-secondary';
                     
                     html += `
-                        <tr data-user-id="${esc(user.id)}" class="${roleClass}">
+                        <tr data-user-id="${esc(user.id)}" class="${esc(roleClass)}">
                             <td>${esc(user.id)}</td>
                             <td>${esc(user.username)}</td>
-                            <td>${user.email || '-'}</td>
-                            <td><span class="${roleBtnClass}"><i class="${roleIcon}"></i> ${roleText}</span></td>
+                            <td>${esc(user.email || '-')}</td>
+                            <td><span class="${esc(roleBtnClass)}"><i class="${esc(roleIcon)}"></i> ${esc(roleText)}</span></td>
                             <td>${esc(user.created_at)}</td>
-                            <td>${user.last_login || '从未'}</td>
+                            <td>${esc(user.last_login || '从未')}</td>
                             <td>
                                 <button class="btn btn-sm btn-info view-user-btn" data-user-id="${esc(user.id)}">
                                     <i class="fas fa-eye"></i> 查看
@@ -819,7 +819,7 @@
                 const apiKey = localStorage.getItem('token');
                 
                 try {
-                    const response = await fetch(`/api/user/${userId}?api_key=` + apiKey, {
+                    const response = await fetch(`/api/user/${esc(userId)}?api_key=` + apiKey, {
                         method: 'PUT',
                         headers: {
                             'Content-Type': 'application/json'
@@ -885,7 +885,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/user/${userId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/user/${esc(userId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -916,7 +916,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/user/${userId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/user/${esc(userId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -949,7 +949,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/user/${userId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/user/${esc(userId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 

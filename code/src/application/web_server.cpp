@@ -1498,7 +1498,7 @@ void WebServerManager::ensureInitialCredentials() {
     return;
   }
 
-  // 生成 8 位随机密码（去掉了易混淆的 0/O/1/l/I）
+  // 生成 10 位随机密码（去掉了易混淆的 0/O/1/l/I）
   static const char ALPHABET[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   const int ALPHABET_SIZE = sizeof(ALPHABET) - 1;
   String plain;
@@ -1524,14 +1524,20 @@ void WebServerManager::ensureInitialCredentials() {
   cfg->setString(HASH_KEY, hashPassword(plain, newSalt));
   cfg->setBool(FORCE_KEY, true);
 
-  // 初始密码只在此处输出一次，供用户记录；不再写入配置文件明文
-  DEBUG_PRINTLN("========================================");
-  DEBUG_PRINTLN("首次启动：已生成 Web 管理后台初始密码");
-  DEBUG_PRINTLN("用户名: " WEB_SERVER_DEFAULT_USERNAME);
-  DEBUG_PRINT("初始密码: ");
-  DEBUG_PRINTLN(plain);
-  DEBUG_PRINTLN("请首次登录后立即修改，该密码不会再次显示。");
-  DEBUG_PRINTLN("========================================");
+  // 初始密码只在此处输出一次，供用户记录；不再写入配置文件明文。
+  //
+  // 注意：这里必须用 Serial 而不是 DEBUG_PRINT*。
+  // DEBUG_MODE 在 config.h 里是 false 时，DEBUG_PRINT* 会被编译成空宏，
+  // 而密码此时已经哈希存盘、明文不再存在于任何地方 —— 一旦走调试宏，
+  // 用户就彻底拿不到初始密码，设备出厂即无法登录网页后台。
+  Serial.println("========================================");
+  Serial.println("首次启动：已生成 Web 管理后台初始密码");
+  Serial.print("用户名: ");
+  Serial.println(WEB_SERVER_DEFAULT_USERNAME);
+  Serial.print("初始密码: ");
+  Serial.println(plain);
+  Serial.println("请首次登录后立即修改，该密码不会再次显示。");
+  Serial.println("========================================");
 }
 
 WebServerManager::~WebServerManager() {

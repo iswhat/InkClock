@@ -639,22 +639,22 @@
                     html += `
                         <div class="col-md-4 col-sm-6">
                             <div class="card tag-card">
-                                <div class="card-header ${colorClass} text-white">
+                                <div class="card-header ${esc(colorClass)} text-white">
                                     <div class="row">
                                         <div class="col-8">
                                             <h3 class="card-title">${esc(tag.tag_name)}</h3>
                                         </div>
                                         <div class="col-4 text-right">
-                                            <span class="badge bg-white text-dark">${tag.device_count || 0} 设备</span>
+                                            <span class="badge bg-white text-dark">${esc(tag.device_count || 0)} 设备</span>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="card-body">
-                                    <p class="card-text">${tag.description || '无描述'}</p>
+                                    <p class="card-text">${esc(tag.description || '无描述')}</p>
                                     <div class="mt-4">
                                         <h5>设备列表</h5>
                                         <div class="d-flex flex-wrap mb-3">
-                                            ${renderTagDevices(tag.devices || [])}
+                                            ${esc(renderTagDevices(tag.devices || []))}
                                         </div>
                                     </div>
                                 </div>
@@ -701,7 +701,7 @@
             devices.forEach(device => {
                 html += `
                     <span class="badge badge-secondary tag-badge">
-                        ${device.device_name || device.device_id}
+                        ${esc(device.device_name || device.device_id)}
                     </span>
                 `;
             });
@@ -910,7 +910,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/tag/${tagId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/tag/${esc(tagId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -947,7 +947,7 @@
             };
             
             try {
-                const response = await fetch(`/api/tag/${tagId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/tag/${esc(tagId)}?api_key=${esc(apiKey)}`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'
@@ -983,7 +983,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/tag/${tagId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/tag/${esc(tagId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 
@@ -1019,7 +1019,7 @@
                         
                         // 获取标签设备
                         let tagDevices = [];
-                        const tagResponse = await fetch(`/api/tag/${tagId}?api_key=${apiKey}`);
+                        const tagResponse = await fetch(`/api/tag/${esc(tagId)}?api_key=${esc(apiKey)}`);
                         if (tagResponse.ok) {
                             const tagData = await tagResponse.json();
                             if (tagData.success) {
@@ -1033,11 +1033,11 @@
                             const isInTag = tagDevices.some(d => d.device_id === device.device_id);
                             devicesHtml += `
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="device-${esc(device.device_id)}" value="${esc(device.device_id)}" ${isInTag ? 'checked' : ''}>
+                                    <input class="form-check-input" type="checkbox" id="device-${esc(device.device_id)}" value="${esc(device.device_id)}" ${esc(isInTag ? 'checked' : '')}>
                                     <label class="form-check-label" for="device-${esc(device.device_id)}">
-                                        ${device.device_name || device.device_id} 
-                                        <span class="badge ${device.connection_status === 'online' ? 'bg-success' : 'bg-danger'}">
-                                            ${device.connection_status === 'online' ? '在线' : '离线'}
+                                        ${esc(device.device_name || device.device_id)} 
+                                        <span class="badge ${esc(device.connection_status === 'online' ? 'bg-success' : 'bg-danger')}">
+                                            ${esc(device.connection_status === 'online' ? '在线' : '离线')}
                                         </span>
                                     </label>
                                 </div>
@@ -1045,7 +1045,7 @@
                         });
                         
                         $('#manage-devices-list').html(devicesHtml);
-                        $('#manage-devices-modal-label').text(`管理 ${tagName} 的设备`);
+                        $('#manage-devices-modal-label').text(`管理 ${esc(tagName)} 的设备`);
                         $('#manage-tag-id').val(tagId);
                         $('#manage-devices-modal').modal('show');
                     } else {
@@ -1072,7 +1072,7 @@
             });
             
             try {
-                const response = await fetch(`/api/tag/devices/${tagId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/tag/devices/${esc(tagId)}?api_key=${esc(apiKey)}`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'

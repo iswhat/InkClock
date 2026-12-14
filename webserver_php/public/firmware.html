@@ -738,10 +738,10 @@
                         <tr data-firmware-id="${esc(firmware.firmware_id)}">
                             <td>${esc(firmware.firmware_id)}</td>
                             <td>${esc(firmware.version)}</td>
-                            <td><span class="${typeClass}">${typeText}</span></td>
-                            <td>${formatFileSize(firmware.file_size)}</td>
+                            <td><span class="${esc(typeClass)}">${esc(typeText)}</span></td>
+                            <td>${esc(formatFileSize(firmware.file_size))}</td>
                             <td>${esc(firmware.uploaded_at)}</td>
-                            <td>${firmware.description || '-'}</td>
+                            <td>${esc(firmware.description || '-')}</td>
                             <td>
                                 <button class="btn btn-sm btn-info view-firmware-btn" data-firmware-id="${esc(firmware.firmware_id)}">
                                     <i class="fas fa-eye"></i> 查看
@@ -837,7 +837,7 @@
                         <i class="fas fa-file-code fa-4x text-success"></i>
                         <h4 class="mt-2">已选择文件</h4>
                         <p class="text-muted">${esc(file.name)}</p>
-                        <p class="text-muted">${formatFileSize(file.size)}</p>
+                        <p class="text-muted">${esc(formatFileSize(file.size))}</p>
                         <div class="progress">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div>
                         </div>
@@ -867,7 +867,7 @@
                         <i class="fas fa-file-code fa-4x text-success"></i>
                         <h4 class="mt-2">已选择文件</h4>
                         <p class="text-muted">${esc(file.name)}</p>
-                        <p class="text-muted">${formatFileSize(file.size)}</p>
+                        <p class="text-muted">${esc(formatFileSize(file.size))}</p>
                         <div class="progress">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div>
                         </div>
@@ -987,7 +987,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/firmware/${firmwareId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/firmware/${esc(firmwareId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -1007,7 +1007,7 @@
                             'alpha': 'alpha版'
                         }[firmware.type] || firmware.type;
                         
-                        $('#detail-firmware-type').html(`<span class="${typeClass}">${typeText}</span>`);
+                        $('#detail-firmware-type').html(`<span class="${esc(typeClass)}">${esc(typeText)}</span>`);
                         $('#detail-firmware-size').text(formatFileSize(firmware.file_size));
                         $('#detail-firmware-uploaded').text(firmware.uploaded_at);
                         $('#detail-firmware-path').text(firmware.file_path || '-');
@@ -1048,13 +1048,13 @@
                                 <div class="form-check">
                                     <input class="form-check-input" type="checkbox" id="device-${esc(device.device_id)}" value="${esc(device.device_id)}">
                                     <label class="form-check-label" for="device-${esc(device.device_id)}">
-                                        ${device.device_name || device.device_id} (当前版本: ${device.firmware_version || '未知'})
+                                        ${esc(device.device_name || device.device_id)} (当前版本: ${esc(device.firmware_version || '未知')})
                                     </label>
                                 </div>
                             `;
                         });
                         $('#device-list').html(deviceListHtml);
-                        $('#deploy-firmware-modal-label').text(`部署固件 v${firmwareVersion}`);
+                        $('#deploy-firmware-modal-label').text(`部署固件 v${esc(firmwareVersion)}`);
                         $('#deploy-firmware-modal').modal('show');
                         // 存储当前部署的固件ID
                         $('#deploy-firmware-modal').data('firmware-id', firmwareId);
@@ -1096,7 +1096,7 @@
             };
             
             try {
-                const response = await fetch(`/api/firmware/${firmwareId}/deploy?api_key=${apiKey}`, {
+                const response = await fetch(`/api/firmware/${esc(firmwareId)}/deploy?api_key=${esc(apiKey)}`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -1130,7 +1130,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/firmware/${firmwareId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/firmware/${esc(firmwareId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 

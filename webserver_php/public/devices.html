@@ -749,11 +749,11 @@
                                 <input type="checkbox" class="device-checkbox" data-device-id="${esc(device.device_id)}">
                             </td>
                             <td>${esc(device.device_id)}</td>
-                            <td>${device.device_name || '未命名'}</td>
-                            <td><span class="${statusClass}"><i class="${statusIcon}"></i> ${statusText}</span></td>
-                            <td>${device.ip_address || '-'}</td>
-                            <td>${device.firmware_version || '-'}</td>
-                            <td>${device.last_active || '从未'}</td>
+                            <td>${esc(device.device_name || '未命名')}</td>
+                            <td><span class="${esc(statusClass)}"><i class="${esc(statusIcon)}"></i> ${esc(statusText)}</span></td>
+                            <td>${esc(device.ip_address || '-')}</td>
+                            <td>${esc(device.firmware_version || '-')}</td>
+                            <td>${esc(device.last_active || '从未')}</td>
                             <td>
                                 <button class="btn btn-sm btn-info view-device-btn" data-device-id="${esc(device.device_id)}">
                                     <i class="fas fa-eye"></i> 查看
@@ -936,7 +936,7 @@
                 return;
             }
 
-            if (!confirm(`确定要删除选中的 ${selectedDevices.length} 个设备吗？`)) {
+            if (!confirm(`确定要删除选中的 ${esc(selectedDevices.length)} 个设备吗？`)) {
                 return;
             }
 
@@ -944,7 +944,7 @@
 
             try {
                 for (const deviceId of selectedDevices) {
-                    await apiCall(`/api/device/${deviceId}`, {
+                    await apiCall(`/api/device/${esc(deviceId)}`, {
                         method: 'DELETE'
                     });
                     successCount++;
@@ -952,7 +952,7 @@
 
                 loadDevices();
                 loadStats();
-                alert(`成功删除 ${successCount} 个设备`);
+                alert(`成功删除 ${esc(successCount)} 个设备`);
             } catch (error) {
                 console.error('批量删除设备错误:', error);
                 alert('批量删除失败: ' + error.message);
@@ -1000,7 +1000,7 @@
 
                 $('#batch-group-modal').modal('hide');
                 loadDevices();
-                alert(`成功分配 ${successCount} 个设备到分组`);
+                alert(`成功分配 ${esc(successCount)} 个设备到分组`);
             } catch (error) {
                 console.error('批量分配分组错误:', error);
                 alert('批量分配失败: ' + error.message);
@@ -1097,7 +1097,7 @@
         // 查看设备
         async function viewDevice(deviceId) {
             try {
-                const data = await apiCall(`/api/device/${deviceId}`);
+                const data = await apiCall(`/api/device/${esc(deviceId)}`);
                 const device = data.data;
                 $('#detail-device-id').text(device.device_id);
                 $('#detail-device-name').text(device.device_name || '未命名');
@@ -1106,7 +1106,7 @@
                 
                 const statusClass = device.connection_status === 'online' ? 'text-success' : 'text-danger';
                 const statusText = device.connection_status === 'online' ? '在线' : '离线';
-                $('#detail-device-status').html(`<span class="${statusClass}">${statusText}</span>`);
+                $('#detail-device-status').html(`<span class="${esc(statusClass)}">${esc(statusText)}</span>`);
                 
                 $('#detail-device-group').text(device.group_name || '-');
                 $('#detail-device-last-active').text(device.last_active || '从未');
@@ -1126,7 +1126,7 @@
         // 加载设备消息
         async function loadDeviceMessages(deviceId) {
             try {
-                const data = await apiCall(`/api/message/${deviceId}`);
+                const data = await apiCall(`/api/message/${esc(deviceId)}`);
                 const messages = data.data;
                 let html = '';
                 if (messages.length > 0) {
@@ -1164,7 +1164,7 @@
             }
             
             try {
-                await apiCall(`/api/device/${deviceId}`, {
+                await apiCall(`/api/device/${esc(deviceId)}`, {
                     method: 'DELETE'
                 });
                 

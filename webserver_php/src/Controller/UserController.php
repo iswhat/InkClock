@@ -205,7 +205,17 @@ class UserController extends BaseController {
         if ($result['success']) {
             // 根据is_admin字段确定用户角色
             $userRole = $result['is_admin'] ? 'admin' : 'user';
-            $this->response->success('登录成功', array('user_id' => $result['user_id'], 'api_key' => $result['api_key'], 'role' => $userRole));
+            // 登录响应需要带上 username / email：
+            // 前端登录后把这份数据存进 localStorage，全站侧边栏和用户菜单
+            // 都从那里取显示名。此前只返回 user_id / api_key / role，
+            // 导致登录成功后页面上到处显示 "undefined"。
+            $this->response->success('登录成功', array(
+                'user_id'  => $result['user_id'],
+                'username' => $result['username'] ?? '',
+                'email'    => $result['email'] ?? '',
+                'api_key'  => $result['api_key'],
+                'role'     => $userRole,
+            ));
         } else {
             $this->response->error($result['error'], 401);
         }

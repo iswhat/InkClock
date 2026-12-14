@@ -174,13 +174,24 @@ export interface JwtPayload {
  * 缺失时使用确定性回退值以保证本地开发可用，同时打印告警。
  */
 function resolveSecret(secret: string): string {
-  if (secret && secret.length >= 32) return secret;
-  if (secret && secret.length > 0) {
-    // 长度不足则确定的扩展，避免直接拒绝
-    return `inkclock:${secret}:${'0'.repeat(Math.max(0, 32 - secret.length))}`;
+  // 原本这里是"缺配置就回退到硬编码开发密钥"，并在弱密钥后补 '0' 凑长度。
+  // 两种做法都会让任意部署在忘记配置时静默变成"谁都能伪造 admin JWT"，
+  // 而且失败得毫无痕迹 —— 这是最危险的一类默认值。
+  //
+  // 现在改为硬性拒绝：宁可直接 500，也不能带着可预测的密钥跑起来。
+  if (!secret || secret.trim().length === 0) {
+    throw new Error(
+      '[auth] JWT_SECRET 未配置。请执行 wrangler secret put JWT_SECRET 设置，' +
+      '不要使用默认值或提交到仓库。',
+    );
   }
-  console.warn('[auth] JWT_SECRET 未配置，使用开发回退密钥。生产环境请注入 32 位以上密钥。');
-  return 'inkclock-dev-only-fallback-secret-key-do-not-use-in-production';
+  if (secret.length < 32) {
+    throw new Error(
+      `[auth] JWT_SECRET 长度不足（当前 ${secret.length}，要求 ≥ 32）。` +
+      '请生成足够长的随机密钥：openssl rand -hex 32',
+    );
+  }
+  return secret;
 }
 
 /** 签发 JWT */
@@ -239,7 +250,10 @@ export async function verifyJwt(token: string, secret: string): Promise<JwtPaylo
 
     const payload = JSON.parse(base64UrlDecode(p)) as JwtPayload;
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) return null;
+    // 原本写的是 `if (payload.exp && ...)`：没有 exp 的 token 直接放行，
+    // 等于永不过期。我们的签发端一定会写 exp，所以缺失即视为伪造。
+    if (typeof payload.exp !== 'number') return null;
+    if (payload.exp < now) return null;
     return payload;
   } catch {
     return null;

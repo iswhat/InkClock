@@ -188,6 +188,25 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read);
 
 -- ---------------------------------------------------------------- system_logs
+-- ---------------------------------------------------------------------------
+-- 密码重置令牌
+--
+-- 原先 reset-password 直接把用户 ID 当令牌（token="1" 就能重置 admin），
+-- 且接口无需认证。改为一次性随机令牌：只在 forgotPassword 时签发，
+-- 存哈希不存明文，带过期时间，用后立即失效。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL,
+  token_hash  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL,
+  used_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_reset_tokens_hash ON password_reset_tokens(token_hash);
+
 CREATE TABLE IF NOT EXISTS system_logs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     level      TEXT    NOT NULL DEFAULT 'info',

@@ -611,6 +611,7 @@
     <!-- AdminLTE App -->
     <script src="adminlte/js/adminlte.min.js"></script>
     <!-- Menu Script -->
+    <script src="js/security.js"></script>
     <script src="js/menu.js"></script>
     <!-- Plugins Script -->
     <script>
@@ -669,7 +670,7 @@
                         deviceSelect.append('<option value="">选择设备...</option>');
                         
                         devices.forEach(device => {
-                            deviceSelect.append(`<option value="${device.device_id}">${device.nickname || device.device_id}</option>`);
+                            deviceSelect.append(`<option value="${esc(device.device_id)}">${esc(device.nickname || device.device_id)}</option>`);
                         });
                     }
                 }
@@ -686,7 +687,7 @@
             try {
                 let url = '/api/plugin?api_key=' + apiKey;
                 if (deviceId) {
-                    url = `/api/plugin/device/${deviceId}?api_key=${apiKey}`;
+                    url = `/api/plugin/device/${esc(deviceId)}?api_key=${esc(apiKey)}`;
                 }
                 
                 const response = await fetch(url);
@@ -723,25 +724,25 @@
                     const deviceStatusBtnIcon = deviceStatus === 'enabled' ? 'fas fa-power-off' : 'fas fa-power-off';
                     
                     html += `
-                        <tr data-plugin-id="${plugin.plugin_id}" class="${statusClass}">
-                            <td>${plugin.plugin_id}</td>
-                            <td>${plugin.name}</td>
-                            <td>${plugin.version}</td>
-                            <td>${plugin.description.substring(0, 50)}${plugin.description.length > 50 ? '...' : ''}</td>
-                            <td><span class="${plugin.status === 'enabled' ? 'text-success' : 'text-danger'}"><i class="${statusIcon}"></i> ${statusText}</span></td>
-                            <td><span class="${deviceStatus === 'enabled' ? 'text-success' : 'text-danger'}"><i class="${deviceStatusIcon}"></i> ${deviceStatusText}</span></td>
-                            <td>${plugin.author}</td>
+                        <tr data-plugin-id="${esc(plugin.plugin_id)}" class="${esc(statusClass)}">
+                            <td>${esc(plugin.plugin_id)}</td>
+                            <td>${esc(plugin.name)}</td>
+                            <td>${esc(plugin.version)}</td>
+                            <td>${esc(plugin.description.substring(0, 50))}${esc(plugin.description.length > 50 ? '...' : '')}</td>
+                            <td><span class="${esc(plugin.status === 'enabled' ? 'text-success' : 'text-danger')}"><i class="${esc(statusIcon)}"></i> ${esc(statusText)}</span></td>
+                            <td><span class="${esc(deviceStatus === 'enabled' ? 'text-success' : 'text-danger')}"><i class="${esc(deviceStatusIcon)}"></i> ${esc(deviceStatusText)}</span></td>
+                            <td>${esc(plugin.author)}</td>
                             <td>
-                                <button class="btn btn-sm btn-info view-plugin-btn" data-plugin-id="${plugin.plugin_id}">
+                                <button class="btn btn-sm btn-info view-plugin-btn" data-plugin-id="${esc(plugin.plugin_id)}">
                                     <i class="fas fa-eye"></i> 查看
                                 </button>
                                 ${deviceId ? `
-                                    <button class="btn btn-sm ${deviceStatusBtnClass} toggle-device-plugin-btn" data-plugin-id="${plugin.plugin_id}" data-device-id="${deviceId}" data-status="${deviceStatus}">
-                                        <i class="${deviceStatusBtnIcon}"></i> ${deviceStatusBtnText}
+                                    <button class="btn btn-sm ${esc(deviceStatusBtnClass)} toggle-device-plugin-btn" data-plugin-id="${esc(plugin.plugin_id)}" data-device-id="${esc(deviceId)}" data-status="${esc(deviceStatus)}">
+                                        <i class="${esc(deviceStatusBtnIcon)}"></i> ${esc(deviceStatusBtnText)}
                                     </button>
                                 ` : ''}
                                 ${plugin.created_by === localStorage.getItem('userId') || localStorage.getItem('userRole') === 'admin' ? `
-                                    <button class="btn btn-sm btn-danger delete-plugin-btn" data-plugin-id="${plugin.plugin_id}">
+                                    <button class="btn btn-sm btn-danger delete-plugin-btn" data-plugin-id="${esc(plugin.plugin_id)}">
                                         <i class="fas fa-trash"></i> 删除
                                     </button>
                                 ` : ''}
@@ -975,7 +976,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/plugin/${pluginId}?api_key=${apiKey}`);
+                const response = await fetch(`/api/plugin/${esc(pluginId)}?api_key=${esc(apiKey)}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -988,7 +989,7 @@
                         
                         const statusClass = plugin.status === 'enabled' ? 'text-success' : 'text-danger';
                         const statusText = plugin.status === 'enabled' ? '已启用' : '已禁用';
-                        $('#detail-plugin-status').html(`<span class="${statusClass}">${statusText}</span>`);
+                        $('#detail-plugin-status').html(`<span class="${esc(statusClass)}">${esc(statusText)}</span>`);
                         $('#detail-plugin-status').data('status', plugin.status);
                         
                         $('#detail-plugin-dependencies').text(plugin.dependencies || '无');
@@ -1012,7 +1013,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/plugin/${pluginId}/toggle?api_key=${apiKey}`, {
+                const response = await fetch(`/api/plugin/${esc(pluginId)}/toggle?api_key=${esc(apiKey)}`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'
@@ -1043,8 +1044,8 @@
             
             try {
                 const endpoint = newStatus === 'enabled' ? 
-                    `/api/plugin/device/${deviceId}/enable/${pluginId}` : 
-                    `/api/plugin/device/${deviceId}/disable/${pluginId}`;
+                    `/api/plugin/device/${esc(deviceId)}/enable/${esc(pluginId)}` : 
+                    `/api/plugin/device/${esc(deviceId)}/disable/${esc(pluginId)}`;
                 
                 const response = await fetch(endpoint + '?api_key=' + apiKey, {
                     method: 'POST'
@@ -1075,7 +1076,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/plugin/${pluginId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/plugin/${esc(pluginId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 

@@ -492,7 +492,7 @@
                 if (devicesList.success && devicesList.data.length > 0) {
                     // 并行获取所有设备的消息
                     const messagePromises = devicesList.data.map(device => 
-                        apiCall(`/api/gateway/message/list?device_id=${device.device_id}`)
+                        apiCall(`/api/gateway/message/list?device_id=${esc(device.device_id)}`)
                             .then(data => data.success ? data.data : [])
                             .catch(() => [])
                     );
@@ -535,7 +535,7 @@
                         html += `
                             <tr>
                                 <td>${esc(device.device_id)}</td>
-                                <td><span class="${statusClass}">${statusText}</span></td>
+                                <td><span class="${esc(statusClass)}">${esc(statusText)}</span></td>
                                 <td>${esc(device.last_active) || '从未'}</td>
                             </tr>
                         `;
@@ -561,7 +561,7 @@
                 if (devicesData.success && devicesData.data.length > 0) {
                     // 并行获取所有设备的消息
                     const messagePromises = devicesData.data.map(device => 
-                        apiCall(`/api/message/${device.device_id}`)
+                        apiCall(`/api/message/${esc(device.device_id)}`)
                             .then(data => {
                                 if (data.success) {
                                     return data.data.map(msg => ({
@@ -588,7 +588,7 @@
                             html += `
                                 <tr>
                                     <td>${esc(msg.device_id)}</td>
-                                    <td>${esc(msg.content.substring(0, 30))}${msg.content.length > 30 ? '...' : ''}</td>
+                                    <td>${esc(msg.content.substring(0, 30))}${esc(msg.content.length > 30 ? '...' : '')}</td>
                                     <td>${esc(msg.created_at)}</td>
                                 </tr>
                             `;

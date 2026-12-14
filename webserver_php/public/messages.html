@@ -704,7 +704,7 @@
                             
                             // 为每个设备获取消息
                             for (const device of devicesData.data) {
-                                const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${apiKey}`);
+                                const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${esc(apiKey)}`);
                                 if (messagesResponse.ok) {
                                     const messagesData = await messagesResponse.json();
                                     if (messagesData.success) {
@@ -744,18 +744,18 @@
                     const statusBtnText = msg.is_read ? '已读' : '标记为已读';
                     
                     html += `
-                        <tr data-message-id="${esc(msg.message_id)}" class="${statusClass}">
+                        <tr data-message-id="${esc(msg.message_id)}" class="${esc(statusClass)}">
                             <td>${esc(msg.message_id)}</td>
                             <td>${esc(msg.device_id)}</td>
-                            <td>${msg.content.substring(0, 50)}${msg.content.length > 50 ? '...' : ''}</td>
-                            <td><span class="${msg.is_read ? 'text-secondary' : 'text-info'}"><i class="${statusIcon}"></i> ${statusText}</span></td>
+                            <td>${esc(msg.content.substring(0, 50))}${esc(msg.content.length > 50 ? '...' : '')}</td>
+                            <td><span class="${esc(msg.is_read ? 'text-secondary' : 'text-info')}"><i class="${esc(statusIcon)}"></i> ${esc(statusText)}</span></td>
                             <td>${esc(msg.created_at)}</td>
                             <td>
                                 <button class="btn btn-sm btn-info view-message-btn" data-message-id="${esc(msg.message_id)}" data-device-id="${esc(msg.device_id)}">
                                     <i class="fas fa-eye"></i> 查看
                                 </button>
-                                <button class="btn btn-sm ${statusBtnClass} mark-read-btn" data-message-id="${esc(msg.message_id)}" data-is-read="${esc(msg.is_read)}">
-                                    <i class="fas fa-check"></i> ${statusBtnText}
+                                <button class="btn btn-sm ${esc(statusBtnClass)} mark-read-btn" data-message-id="${esc(msg.message_id)}" data-is-read="${esc(msg.is_read)}">
+                                    <i class="fas fa-check"></i> ${esc(statusBtnText)}
                                 </button>
                                 <button class="btn btn-sm btn-danger delete-message-btn" data-message-id="${esc(msg.message_id)}">
                                     <i class="fas fa-trash"></i> 删除
@@ -784,7 +784,7 @@
                         
                         // 为每个设备获取消息
                         for (const device of devicesData.data) {
-                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${apiKey}`);
+                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${esc(apiKey)}`);
                             if (messagesResponse.ok) {
                                 const messagesData = await messagesResponse.json();
                                 if (messagesData.success) {
@@ -906,7 +906,7 @@
                         deviceSelect.empty().append('<option value="">请选择设备</option>');
                         
                         devices.forEach(device => {
-                            deviceSelect.append(`<option value="${esc(device.device_id)}">${device.device_name || device.device_id}</option>`);
+                            deviceSelect.append(`<option value="${esc(device.device_id)}">${esc(device.device_name || device.device_id)}</option>`);
                         });
                     }
                 }
@@ -925,14 +925,14 @@
             
             // 显示对应的内容区域
             $('.message-type-content').hide();
-            $(`.message-type-content[data-type="${type}"]`).show();
+            $(`.message-type-content[data-type="${esc(type)}"]`).show();
         });
 
         // 推送时间类型切换
         $('#send-time-type').change(function() {
             const type = $(this).val();
             $('.send-time-content').hide();
-            $(`.send-time-content[data-type="${type}"]`).show();
+            $(`.send-time-content[data-type="${esc(type)}"]`).show();
         });
 
         // 音频录音功能
@@ -1220,7 +1220,7 @@
                         
                         // 为每个设备获取消息
                         for (const device of devicesData.data) {
-                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${apiKey}`);
+                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${esc(apiKey)}`);
                             if (messagesResponse.ok) {
                                 const messagesData = await messagesResponse.json();
                                 if (messagesData.success) {
@@ -1265,7 +1265,7 @@
                         
                         // 为每个设备获取消息
                         for (const device of devicesData.data) {
-                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${apiKey}`);
+                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${esc(apiKey)}`);
                             if (messagesResponse.ok) {
                                 const messagesData = await messagesResponse.json();
                                 if (messagesData.success) {
@@ -1313,13 +1313,13 @@
                         
                         // 为每个设备标记消息为已读
                         for (const device of devicesData.data) {
-                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${apiKey}`);
+                            const messagesResponse = await fetch(`/api/message/${esc(device.device_id)}?api_key=${esc(apiKey)}`);
                             if (messagesResponse.ok) {
                                 const messagesData = await messagesResponse.json();
                                 if (messagesData.success) {
                                     const unreadMessages = messagesData.data.filter(m => !m.is_read);
                                     for (const msg of unreadMessages) {
-                                        const markResponse = await fetch(`/api/message/${esc(msg.message_id)}/read?api_key=${apiKey}`, {
+                                        const markResponse = await fetch(`/api/message/${esc(msg.message_id)}/read?api_key=${esc(apiKey)}`, {
                                             method: 'PUT'
                                         });
                                         if (markResponse.ok) {
@@ -1333,7 +1333,7 @@
                         if (successCount > 0) {
                             loadMessages();
                             loadStats();
-                            alert(`成功标记 ${successCount} 条消息为已读`);
+                            alert(`成功标记 ${esc(successCount)} 条消息为已读`);
                         } else {
                             alert('没有未读消息需要标记');
                         }
@@ -1351,7 +1351,7 @@
             
             try {
                 // 获取消息详情
-                const messageResponse = await fetch(`/api/message/${messageId}?api_key=${apiKey}`);
+                const messageResponse = await fetch(`/api/message/${esc(messageId)}?api_key=${esc(apiKey)}`);
                 if (messageResponse.ok) {
                     const messageData = await messageResponse.json();
                     if (messageData.success) {
@@ -1362,22 +1362,22 @@
                         
                         const statusClass = message.is_read ? 'text-secondary' : 'text-info';
                         const statusText = message.is_read ? '已读' : '未读';
-                        $('#detail-message-status').html(`<span class="${statusClass}">${statusText}</span>`);
+                        $('#detail-message-status').html(`<span class="${esc(statusClass)}">${esc(statusText)}</span>`);
                         
                         $('#detail-message-created').text(message.created_at);
                         
                         // 获取设备信息
-                        const deviceResponse = await fetch(`/api/device/${deviceId}?api_key=${apiKey}`);
+                        const deviceResponse = await fetch(`/api/device/${esc(deviceId)}?api_key=${esc(apiKey)}`);
                         if (deviceResponse.ok) {
                             const deviceData = await deviceResponse.json();
                             if (deviceData.success) {
                                 const device = deviceData.data;
                                 const deviceInfoHtml = `
                                     <div class="card-body">
-                                        <p><strong>设备名称:</strong> ${device.device_name || '未命名'}</p>
-                                        <p><strong>IP地址:</strong> ${device.ip_address || '-'}</p>
-                                        <p><strong>固件版本:</strong> ${device.firmware_version || '-'}</p>
-                                        <p><strong>状态:</strong> <span class="${device.connection_status === 'online' ? 'text-success' : 'text-danger'}">${device.connection_status === 'online' ? '在线' : '离线'}</span></p>
+                                        <p><strong>设备名称:</strong> ${esc(device.device_name || '未命名')}</p>
+                                        <p><strong>IP地址:</strong> ${esc(device.ip_address || '-')}</p>
+                                        <p><strong>固件版本:</strong> ${esc(device.firmware_version || '-')}</p>
+                                        <p><strong>状态:</strong> <span class="${esc(device.connection_status === 'online' ? 'text-success' : 'text-danger')}">${esc(device.connection_status === 'online' ? '在线' : '离线')}</span></p>
                                     </div>
                                 `;
                                 $('#detail-device-info').html(deviceInfoHtml);
@@ -1406,7 +1406,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/message/${messageId}/read?api_key=${apiKey}`, {
+                const response = await fetch(`/api/message/${esc(messageId)}/read?api_key=${esc(apiKey)}`, {
                     method: 'PUT'
                 });
                 
@@ -1438,7 +1438,7 @@
             const apiKey = localStorage.getItem('token');
             
             try {
-                const response = await fetch(`/api/message/${messageId}?api_key=${apiKey}`, {
+                const response = await fetch(`/api/message/${esc(messageId)}?api_key=${esc(apiKey)}`, {
                     method: 'DELETE'
                 });
                 
