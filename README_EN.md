@@ -232,7 +232,7 @@ python scripts\setup_toolchain.py --check  # check only, no download
 |---|---|---|
 | QEMU | `tools/qemu/` | `scripts\setup_toolchain.py` |
 | PHP | `tools/php/` | download PHP 8.3 NTS, unpack here |
-| Node | `tools/node/` | download, or install system-wide |
+| Node | `D:\Program Files\nodejs` | `winget install OpenJS.NodeJS.LTS --location "D:\Program Files\nodejs"` |
 | Wokwi CLI | `tools/wokwi/` | `npm i -g @wokwi/cli`, needs a personal token |
 
 Simulation itself needs no download — if `tools/qemu/` already exists the

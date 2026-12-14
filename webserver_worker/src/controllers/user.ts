@@ -16,12 +16,11 @@ function newToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** SHA-256 十六进制摘要，用于落库存储令牌（不存明文） */
-async function sha256Hex(input: string): Promise<string> {
-  const data = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+// sha256Hex 从 '../auth' 导入，此处不再重复定义。
+//
+// 这里原本有一份功能完全相同的本地实现，同时文件顶部又从 '../auth' 导入了
+// 同名函数 —— 导入声明与本地声明冲突（tsc 报 TS2440）。两份实现等价，
+// 保留 auth.ts 里的那一份，它是模块级唯一来源，其他文件也共用。
 
 import { createDb } from '../db';
 import { ok, fail, parsePagination, paginated } from '../response';

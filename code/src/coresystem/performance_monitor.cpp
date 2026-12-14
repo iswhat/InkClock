@@ -530,59 +530,33 @@ void PerformanceMonitor::cleanupExpiredData() {
   alertEvents = validAlerts;
 }
 
-// 发布性能数据事件
+// ---------------------------------------------------------------------------
+// 事件发布：暂不接入 EventBus
+//
+// 这里原本有两段被 `#ifdef ENABLE_EVENT_BUS` 包裹的实现，把性能数据点与告警
+// 转成 std::map<String,String> 后调用 `eventBus->publish("performance_data", data)`。
+//
+// 问题有两层：
+//   1. ENABLE_EVENT_BUS 全工程从未 #define，这两段其实从未参与编译；
+//   2. 即使定义，它也编译不过 —— EventBus::publish 的真实签名是
+//      `publish(EventType, std::shared_ptr<EventData>)`（见 event_bus.h:389），
+//      不是 `publish(const char*, std::map<String,String>)`。
+//
+// 也就是说这段代码是 EventBus 早期字符串事件 API 的遗留，后来 EventBus 重写成
+// 强类型接口，这里没有跟着改。它一直被宏挡着，所以没人发现。
+//
+// 处理：删掉无法编译的死代码，只保留调试输出。若将来要真正接 EventBus，
+// 需要先在 event_bus.h 里为性能/告警定义对应的 EventType 与 EventData 结构体，
+// 再在此处构造并发布 —— 而不是恢复旧签名。
+// ---------------------------------------------------------------------------
+
 void PerformanceMonitor::publishPerformanceDataEvent(PerformanceDataPoint dataPoint) {
-  // 通过EventBus发布事件
-  #ifdef ENABLE_EVENT_BUS
-    EventBus* eventBus = EventBus::getInstance();
-    if (eventBus) {
-      // 创建事件数据
-      std::map<String, String> eventData;
-      eventData["metricType"] = String(dataPoint.type);
-      eventData["metricName"] = dataPoint.name;
-      eventData["value"] = String(dataPoint.value);
-      eventData["unit"] = dataPoint.unit;
-      eventData["threshold"] = String(dataPoint.threshold);
-      eventData["alertLevel"] = String(dataPoint.alertLevel);
-      eventData["isAlert"] = dataPoint.isAlert ? "true" : "false";
-      eventData["timestamp"] = String(dataPoint.timestamp);
-      eventData["minValue"] = String(dataPoint.minValue);
-      eventData["maxValue"] = String(dataPoint.maxValue);
-      eventData["averageValue"] = String(dataPoint.averageValue);
-      
-      // 发布事件
-      eventBus->publish("performance_data", eventData);
-    }
-  #endif
-  
-  // 打印调试信息
-  DEBUG_PRINTF("性能数据事件: %s = %.2f %s (平均: %.2f %s)\n", dataPoint.name.c_str(), dataPoint.value, dataPoint.unit.c_str(), dataPoint.averageValue, dataPoint.unit.c_str());
+  DEBUG_PRINTF("性能数据事件: %s = %.2f %s (平均: %.2f %s)\n",
+               dataPoint.name.c_str(), dataPoint.value, dataPoint.unit.c_str(),
+               dataPoint.averageValue, dataPoint.unit.c_str());
 }
 
-// 发布告警事件
 void PerformanceMonitor::publishAlertEvent(AlertEvent alert) {
-  // 通过EventBus发布事件
-  #ifdef ENABLE_EVENT_BUS
-    EventBus* eventBus = EventBus::getInstance();
-    if (eventBus) {
-      // 创建事件数据
-      std::map<String, String> eventData;
-      eventData["alertId"] = alert.id;
-      eventData["title"] = alert.title;
-      eventData["description"] = alert.description;
-      eventData["level"] = String(alert.level);
-      eventData["metricType"] = String(alert.metricType);
-      eventData["metricValue"] = String(alert.metricValue);
-      eventData["threshold"] = String(alert.threshold);
-      eventData["timestamp"] = String(alert.timestamp);
-      eventData["resolved"] = alert.resolved ? "true" : "false";
-      
-      // 发布事件
-      eventBus->publish("alert_event", eventData);
-    }
-  #endif
-  
-  // 打印调试信息
   DEBUG_PRINTF("告警事件: %s - %s\n", alert.title.c_str(), alert.description.c_str());
 }
 
