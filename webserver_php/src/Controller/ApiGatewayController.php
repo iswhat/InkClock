@@ -1071,12 +1071,26 @@ private function resolveJwtSecret(): string {
 private function initJwtConfig() {
         try {
             $config = $this->container->get('config');
+
+            // 配置结构是 ['jwt' => ['secret' => ..., 'expiration' => ...]]，
+            // 见 config/config.php。原代码读的是顶层 'jwt_secret' / 'jwt_expiration'，
+            // 而这两个键从未被定义，get() 恒返回 null —— 于是 JWT 过期时间永远是
+            // 3600 兜底，.env 的 JWT_EXPIRATION 完全不起作用。
+            $jwt = null;
             if (method_exists($config, 'get')) {
-                $this->jwtSecret = $config->get('jwt_secret') ?? $this->resolveJwtSecret();
-                $this->jwtExpiration = $config->get('jwt_expiration') ?? 3600;
+                $jwt = $config->get('jwt');
+            } elseif (is_array($config)) {
+                $jwt = $config['jwt'] ?? null;
+            }
+
+            if (is_array($jwt)) {
+                $secret = $jwt['secret'] ?? '';
+                $this->jwtSecret = ($secret !== '') ? $secret : $this->resolveJwtSecret();
+                $this->jwtExpiration = (int)($jwt['expiration'] ?? 3600);
             } else {
-                $this->jwtSecret = $config['jwt_secret'] ?? $this->resolveJwtSecret();
-                $this->jwtExpiration = $config['jwt_expiration'] ?? 3600;
+                // 配置结构异常时保留原有兜底路径，不让 JWT 直接不可用
+                $this->jwtSecret = $this->resolveJwtSecret();
+                $this->jwtExpiration = 3600;
             }
         } catch (\Exception $e) {
             $this->logger->warning('Failed to load JWT config, using defaults', [
