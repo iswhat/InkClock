@@ -77,6 +77,20 @@ $config = array(
             'default_limit' => (int)env('RATE_LIMIT_DEFAULT', 60),
             'default_window' => (int)env('RATE_LIMIT_WINDOW', 60)
         )
+    ),
+    // JWT 配置
+    //
+    // 补这一段的原因：ApiGatewayController::initJwtConfig() 里有
+    //     $this->jwtExpiration = $config->get('jwt_expiration') ?? 3600;
+    // 但配置数组里从来没有 jwt_expiration 这个键，所以 get() 恒返回 null，
+    // 永远走 3600 兜底 —— .env 里的 JWT_EXPIRATION 是一行死配置。
+    // （jwt_secret 同理，一直被 resolveJwtSecret() 兜住，绕过了配置系统。）
+    //
+    // 注意 Config::overrideConfigRecursive() 只会覆盖"已存在的键"，
+    // 所以必须先在这里声明，环境变量才有地方落地。
+    'jwt' => array(
+        'secret'     => env('JWT_SECRET', ''),
+        'expiration' => (int)env('JWT_EXPIRATION', 3600),
     )
 );
 
