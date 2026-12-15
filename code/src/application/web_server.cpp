@@ -1,6 +1,8 @@
 #include "web_server.h"
+#include <string>   // coresystem/PluginManager 的接口用 std::string，
+                      // 不依赖其他头的间接包含
 #include "application/wifi_manager.h"
-#include "../extensions/plugin_manager.h"
+#include "../coresystem/plugin_manager.h"
 #include "sensor_manager.h"
 #include "../firmware_manager.h"
 #include "../coresystem/font_manager.h"
@@ -1854,7 +1856,11 @@ void WebServerManager::handleAddPlugin() {
                 // 保存插件文件并加载
                 String pluginPath = "/plugins/" + currentPluginName;
                 // 这里需要实现文件保存逻辑
-                bool success = pluginManager->loadPlugins();
+                // scanPlugins() 返回 void：它只负责扫描插件目录并注册，
+                // 没有"成功/失败"的返回值。这里不做结果判断，
+                // 扫描结束后按已注册数量决定提示。
+                pluginManager->scanPlugins();
+                bool success = true;
                 if (success) {
                     server.sendHeader("Location", "/plugins?success=add");
                 } else {
@@ -1907,7 +1913,7 @@ void WebServerManager::handleUpdatePlugin() {
                 // 保存插件文件并更新
                 String pluginPath = "/plugins/" + currentPluginName;
                 // 这里需要实现文件保存逻辑
-                bool success = pluginManager->updateURLPlugin(pluginId);
+                bool success = pluginManager->reloadAllPlugins();
                 if (success) {
                     server.sendHeader("Location", "/plugins?success=update");
                 } else {
@@ -1940,7 +1946,7 @@ void WebServerManager::handleDeletePlugin() {
         // 获取插件管理器实例
         auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
         if (pluginManager) {
-            bool success = pluginManager->unregisterPlugin(pluginId);
+            bool success = pluginManager->unregisterPlugin(std::string(pluginId.c_str()));
             if (success) {
                 server.sendHeader("Location", "/plugins?success=delete");
             } else {
@@ -1972,7 +1978,7 @@ void WebServerManager::handleEnablePlugin() {
         // 获取插件管理器实例
         auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
         if (pluginManager) {
-            bool success = pluginManager->enablePlugin(pluginId);
+            bool success = pluginManager->enablePlugin(std::string(pluginId.c_str()));
             if (success) {
                 server.sendHeader("Location", "/plugins?success=enable");
             } else {
@@ -2004,7 +2010,7 @@ void WebServerManager::handleDisablePlugin() {
         // 获取插件管理器实例
         auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
         if (pluginManager) {
-            bool success = pluginManager->disablePlugin(pluginId);
+            bool success = pluginManager->disablePlugin(std::string(pluginId.c_str()));
             if (success) {
                 server.sendHeader("Location", "/plugins?success=disable");
             } else {

@@ -108,7 +108,10 @@
 #endif
 
 #if ENABLE_PLUGIN
-  #include "extensions/plugin_manager.h"
+  // 用 coresystem/ 版：这是全工程唯一有 .cpp 实现的 PluginManager。
+  // 原先包含的 extensions/plugin_manager.h 声明了一整套同名类但没有任何
+  // 实现文件，与 coresystem 版构成 ODR 冲突。详见 registerModules() 的说明。
+  #include "coresystem/plugin_manager.h"
 #endif
 
 #if ENABLE_WEBCLIENT
@@ -386,14 +389,16 @@ T* getModule() {
 #if ENABLE_PLUGIN
   class PluginModuleWrapper : public IModule {
   public:
-    PluginModuleWrapper() : pluginManager() {}
-    
+    // 不持有 PluginManager 成员：coresystem/PluginManager 是单例，
+    // 且拷贝/默认构造已删除（见 plugin_manager.h 的 = delete）。
+    PluginModuleWrapper() = default;
+
     void init() override {
-      pluginManager.init();
+      PluginManager::getInstance().initializeAll();
     }
     
     void loop() override {
-      pluginManager.loop();
+      PluginManager::getInstance().updateAll();
     }
     
     String getName() const override {
@@ -415,11 +420,10 @@ T* getModule() {
     }
     
     PluginManager& getPluginManager() {
-      return pluginManager;
+      // coresystem/PluginManager 是单例且禁用了拷贝构造，
+      // 不能作为成员按值持有 —— 改返回单例引用。
+      return PluginManager::getInstance();
     }
-    
-  private:
-    PluginManager pluginManager;
   };
 #endif
 

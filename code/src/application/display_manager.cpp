@@ -14,6 +14,7 @@
 #include "display/drawers/status_drawer.h"
 #include "display/layouts/layout_manager.h"
 #include "display/utils/display_utils.h"
+#include "../coresystem/gxepd_colors.h"   // GxEPD_BLACK / GxEPD_WHITE
 #include <vector>
 #include <memory>
 
@@ -753,55 +754,67 @@ void DisplayManager::showMessage(String message, uint32_t duration) {
   if (displayDriver == nullptr) {
     return;
   }
-  
-  // 非阻塞方式显示消息
+
+  // ---------------------------------------------------------------------
+  // 消息提示：只在底部画一条提示栏，不覆盖主界面。
+  //
+  // 原先的实现是 clearScreen() + update()（整屏全刷约 2 秒），
+  // 结束时再 updateDisplay()（又一次全屏重绘）。用户看到的是
+  // "弹一次消息闪两次屏"，在墨水屏上尤其刺眼。
+  //
+  // 改成提示栏的原因：
+  //   - 墨水屏是双稳态的，只要不清屏，主界面内容就一直在，
+  //     所以根本不需要"保存-恢复"整套帧缓冲（30KB 起步，
+  //     RGB565 整屏 234KB，早就触发过 bad_alloc）。
+  //   - 恢复时也不需要重绘主界面：把提示栏这一条擦掉即可，
+  //     局部刷新一次，约 0.3 秒。
+  // ---------------------------------------------------------------------
+
+  const int textSize   = (height < 400) ? 2 : 3;
+  const int barH       = (height < 400) ? 36 : 48;
+  const int barMargin  = 8;
+  const int barX       = barMargin;
+  const int barY       = height - barH - barMargin;
+  const int barW       = width - barMargin * 2;
+  const int textPadY   = barY + (barH - textSize * 8) / 2;
+
   static bool isMessageShowing = false;
   static unsigned long messageStartTime = 0;
-  static String currentMessage = "";
   static uint32_t messageDuration = 0;
-  
+
   if (!isMessageShowing) {
-    // 开始显示消息
     isMessageShowing = true;
     messageStartTime = millis();
-    currentMessage = message;
     messageDuration = duration;
-    
-    // 保存当前显示内容
-    // TODO: 实现显示内容保存和恢复
-    
-    // 显示消息
-    clearScreen();
-    
-    int textSize;
-    int messageX, messageY;
-    
-    if (height < 400) {
-      // 小屏幕
-      textSize = 2;
-      messageX = 20;
-      messageY = height / 2 - 20;
-    } else {
-      // 大屏幕
-      textSize = 3;
-      messageX = 40;
-      messageY = height / 2 - 40;
-    }
-    
-    displayDriver->drawString(messageX, messageY, message, GxEPD_BLACK, GxEPD_WHITE, textSize);
-    displayDriver->update();
-    
-    DEBUG_PRINTF("显示消息: %s, 持续时间: %lu毫秒\n", message.c_str(), duration);
-  } else {
-    // 检查消息是否需要结束
-    if (millis() - messageStartTime >= messageDuration) {
-      isMessageShowing = false;
-      // 恢复之前的显示内容
-      // TODO: 实现显示内容恢复
-      updateDisplay();
-      DEBUG_PRINTLN("消息显示结束，恢复正常显示");
-    }
+
+    // 画提示栏：白底 + 黑框 + 居中文字
+    displayDriver->fillRect(barX, barY, barW, barH,
+                            GxEPD_WHITE);
+    displayDriver->drawRect(barX, barY, barW, barH, GxEPD_BLACK);
+    displayDriver->drawString(barX + 6, textPadY, message,
+                              GxEPD_BLACK, GxEPD_WHITE, textSize);
+
+    // 只刷这一条
+    displayDriver->update(barX, barY, barW, barH);
+
+    DEBUG_PRINTF("消息提示: %s (%lu ms)，局部刷新 (%d,%d %dx%d)\n",
+                 message.c_str(), duration, barX, barY, barW, barH);
+    return;
   }
+
+  if (millis() - messageStartTime < messageDuration) {
+    return;
+  }
+
+  isMessageShowing = false;
+
+  // 擦掉提示栏：只把这一条刷白，主界面其余部分保持不动。
+  // 注意这里**不调用** updateDisplay()。
+  displayDriver->fillRect(barX, barY, barW, barH,
+                          GxEPD_WHITE);
+  displayDriver->update(barX, barY, barW, barH);
+
+  DEBUG_PRINTLN("消息提示结束，局部擦除");
 }
 
 void DisplayManager::switchRightPage(RightPageType page) {
