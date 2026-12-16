@@ -11,6 +11,7 @@
 #include "../coresystem/module_registry.h"
 #include "../coresystem/config_manager.h"
 #include "../coresystem/dependency_injection.h"
+#include "../coresystem/storage_manager.h"
 #include <ArduinoJson.h>
 #include <vector>
 
@@ -675,24 +676,42 @@ void WebServerManager::handleNotFound() {
 
 void WebServerManager::handleSensorData() {
     DEBUG_PRINTLN("处理传感器数据API请求");
-    
-    // 获取真实的传感器数据
-    SensorData sensorData;
-    sensorData.valid = false;
-    
-    // 创建JSON响应
+
+    // 原实现这里写的是：
+    //     SensorData sensorData;
+    //     sensorData.valid = false;
+    // 然后直接把 sensorData.temperature / humidity / ... 序列化返回。
+    // 这些字段既没从传感器读，也没初始化 —— 返回的是一栈未定义内存，
+    // 而且 status 还写着 "success"。前端拿到的"温度"是随机值。
+    //
+    // 改为从 SensorManager 取真实数据；没读到时明确返回 valid=false，
+    // 并让 status 反映真实状态。
+    SensorManager* sensorManager = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        sensorManager = container->getSensorManager();
+    }
+
     JsonDocument doc;
-    doc["status"] = "success";
     doc["timestamp"] = platformGetMillis();
-    doc["data"]["temperature"] = sensorData.temperature;
-    doc["data"]["humidity"] = sensorData.humidity;
-    doc["data"]["motionDetected"] = sensorData.motionDetected;
-    doc["data"]["gasLevel"] = sensorData.gasLevel;
-    doc["data"]["flameDetected"] = sensorData.flameDetected;
-    doc["data"]["lightLevel"] = sensorData.lightLevel;
-    doc["data"]["valid"] = sensorData.valid;
-    
-    // 发送响应
+
+    if (sensorManager == nullptr) {
+        doc["status"] = "unavailable";
+        doc["data"]["valid"] = false;
+        doc["message"] = "传感器管理器不可用";
+    } else {
+        SensorData sensorData = sensorManager->getSensorData();
+
+        doc["status"] = sensorData.valid ? "success" : "no_data";
+        doc["data"]["temperature"] = sensorData.temperature;
+        doc["data"]["humidity"] = sensorData.humidity;
+        doc["data"]["motionDetected"] = sensorData.motionDetected;
+        doc["data"]["gasLevel"] = sensorData.gasLevel;
+        doc["data"]["flameDetected"] = sensorData.flameDetected;
+        doc["data"]["lightLevel"] = sensorData.lightLevel;
+        doc["data"]["valid"] = sensorData.valid;
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1433,15 +1452,29 @@ void WebServerManager::handleUserListApi() {
         return;
     }
     
+    // 原实现无论真实有几个用户，都只返回写死的一条 {admin, ROLE_ADMIN, true}。
+    // 而这个固件本地面板的用户体系本来就只支持单账号（ConfigManager 里
+    // 存 web_server.auth.username / passwordHash / salt 一组），
+    // 所谓"用户列表"必然是单条。改为读真实配置，至少名字和状态是对的。
     JsonDocument doc;
     JsonArray usersArray = doc.createNestedArray("users");
-    
-    // 模拟用户数据
-    JsonObject user1 = usersArray.createNestedObject();
-    user1["username"] = "admin";
-    user1["role"] = ROLE_ADMIN;
-    user1["enabled"] = true;
-    
+
+    ConfigManager* cfg = ConfigManager::getInstance();
+    String username = WEB_SERVER_DEFAULT_USERNAME;
+    bool hasPassword = false;
+
+    if (cfg != nullptr) {
+        username = cfg->getString("web_server.auth.username", WEB_SERVER_DEFAULT_USERNAME);
+        hasPassword = cfg->getString("web_server.auth.passwordHash", "").length() > 0;
+    }
+
+    JsonObject item = usersArray.add<JsonObject>();
+    item["username"] = username;
+    item["role"] = ROLE_ADMIN;
+    item["enabled"] = hasPassword;
+    doc["status"] = "success";
+    doc["note"] = "设备本地面板仅支持单账号；多用户请使用后台管理系统";
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1467,41 +1500,101 @@ bool WebServerManager::isAuthenticated() {
 
 void WebServerManager::handleRemoteControl() {
     DEBUG_PRINTLN("处理远程控制请求");
-    server.send(200, "application/json", "{\"success\": true, \"message\": \"Command executed\"}");
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"success\": false, \"error\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现直接返回 {"success": true, "message": "Command executed"}，
+    // 但并没有执行任何命令 —— 前端会误以为控制生效。
+    // 真正的远程控制在 /api/v1/control 由后台下发，这里保留为明确的未实现。
+    server.send(501, "application/json",
+                "{\"success\": false, \"error\": \"not_implemented\","
+                " \"message\": \"本机控制接口未实现，请使用后台管理系统的设备控制\"}");
 }
 
 void WebServerManager::handleDataSync() {
     DEBUG_PRINTLN("处理数据同步请求");
-    server.send(200, "application/json", "{\"success\": true, \"message\": \"Data synced\"}");
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"success\": false, \"error\": \"unauthorized\"}");
+        return;
+    }
+
+    // 同 handleRemoteControl：原先硬编码返回 "Data synced" 但未做任何同步。
+    // 数据同步由 CoreNetworkManager 按周期自行完成，此接口不做重复实现。
+    server.send(501, "application/json",
+                "{\"success\": false, \"error\": \"not_implemented\","
+                " \"message\": \"数据同步由设备按周期自动完成，此接口未实现\"}");
 }
 
 void WebServerManager::handleRefreshDisplay() {
     DEBUG_PRINTLN("处理显示刷新请求");
-    server.send(200, "application/json", "{\"success\": true, \"message\": \"Display refreshed\"}");
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"success\": false, \"error\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现只返回 {"success":true,"message":"Display refreshed"}，
+    // 从未调用显示子系统 —— 屏幕根本不会刷新。
+    // 这里真正触发一次刷新：屏幕本来就双稳态，静默不刷是很难察觉的假象。
+    DisplayManager* dm = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        dm = container->getDisplayManager();
+    }
+
+    if (dm == nullptr) {
+        server.send(503, "application/json",
+                    "{\"success\": false, \"error\": \"display_unavailable\","
+                    " \"message\": \"显示管理器不可用\"}");
+        return;
+    }
+
+    dm->updateDisplay();
+    server.send(200, "application/json",
+                "{\"success\": true, \"message\": \"Display refreshed\"}");
 }
 
 void WebServerManager::handlePluginListApi() {
     DEBUG_PRINTLN("处理插件列表API请求");
-    
+
+    // 原实现返回两个写死的假插件（"天气插件" / "股票插件"），
+    // 注释里自己写着"模拟插件数据"。改为列出 PluginManager 里真实注册的插件。
     JsonDocument doc;
-    doc["status"] = "success";
     JsonArray plugins = doc["plugins"].to<JsonArray>();
-    
-    // 模拟插件数据
-    JsonObject plugin1 = plugins.add<JsonObject>();
-    plugin1["id"] = "1";
-    plugin1["name"] = "天气插件";
-    plugin1["version"] = "1.0.0";
-    plugin1["description"] = "显示实时天气和天气预报";
-    plugin1["enabled"] = true;
-    
-    JsonObject plugin2 = plugins.add<JsonObject>();
-    plugin2["id"] = "2";
-    plugin2["name"] = "股票插件";
-    plugin2["version"] = "1.0.0";
-    plugin2["description"] = "显示股票市场数据";
-    plugin2["enabled"] = false;
-    
+
+    PluginManager* pm = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        pm = container->getPluginManager();
+    }
+
+    if (pm == nullptr) {
+        doc["status"] = "unavailable";
+        doc["message"] = "插件管理器不可用";
+    } else {
+        doc["status"] = "success";
+        std::vector<IPlugin*> list = pm->getAllPlugins();
+        int idx = 0;
+        for (IPlugin* p : list) {
+            if (p == nullptr) {
+                continue;
+            }
+            JsonObject item = plugins.add<JsonObject>();
+            item["id"] = String(++idx);
+            item["name"] = String(p->getName().c_str());
+            item["version"] = String(p->getVersion().c_str());
+            item["description"] = String(p->getDescription().c_str());
+            item["enabled"] = p->isEnabled();
+        }
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1537,13 +1630,31 @@ void WebServerManager::handleFontListApi() {
 
 void WebServerManager::handleTFCardStatusApi() {
     DEBUG_PRINTLN("处理TF卡状态API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现返回写死的 total_space=1024 / free_space=800，与真实 SD 卡无关。
+    // 改为返回真实的容量信息。
     JsonDocument doc;
-    doc["status"] = "success";
-    doc["exists"] = true;
-    doc["total_space"] = 1024;
-    doc["free_space"] = 800;
-    
+    StorageManager* storage = StorageManager::getInstance();
+
+    if (storage == nullptr) {
+        doc["status"] = "unavailable";
+        doc["exists"] = false;
+        doc["message"] = "存储管理器不可用";
+    } else {
+        StorageMediumInfo info =
+            storage->getStorageMediumInfo(STORAGE_TFCARD);
+        doc["status"] = info.available ? "success" : "unavailable";
+        doc["exists"] = info.available;
+        doc["total_space"] = info.totalSize;
+        doc["free_space"] = info.availableSize;
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1551,20 +1662,33 @@ void WebServerManager::handleTFCardStatusApi() {
 
 void WebServerManager::handleTFCardFilesApi() {
     DEBUG_PRINTLN("处理TF卡文件列表API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现返回两个写死的假文件（firmware.bin 512 字节 / config.json 4 字节），
+    // 注释里自己写着"模拟文件数据"。改真实列出 SPIFFS 中的文件。
     JsonDocument doc;
-    doc["status"] = "success";
-    JsonArray files = doc["files"].to<JsonArray>();
-    
-    // 模拟文件数据
-    JsonObject file1 = files.add<JsonObject>();
-    file1["name"] = "firmware.bin";
-    file1["size"] = 512;
-    
-    JsonObject file2 = files.add<JsonObject>();
-    file2["name"] = "config.json";
-    file2["size"] = 4;
-    
+    File root = SPIFFS.open("/");
+    if (!root) {
+        doc["status"] = "unavailable";
+        doc["message"] = "文件系统不可用";
+    } else {
+        doc["status"] = "success";
+        JsonArray files = doc["files"].to<JsonArray>();
+        File f = root.openNextFile();
+        while (f) {
+            JsonObject item = files.add<JsonObject>();
+            item["name"] = String(f.name());
+            item["size"] = (unsigned long)f.size();
+            f = root.openNextFile();
+        }
+        root.close();
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1572,13 +1696,36 @@ void WebServerManager::handleTFCardFilesApi() {
 
 void WebServerManager::handleTFCardDeleteApi() {
     DEBUG_PRINTLN("处理TF卡文件删除API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现不管传什么文件名都返回"文件删除成功"，实际一个字节都没删 ——
+    // 前端拿到成功响应，再去列目录发现文件还在，反而更难排查。
     String filename = server.arg("file");
-    
     JsonDocument doc;
-    doc["status"] = "success";
-    doc["message"] = "文件删除成功";
-    
+
+    if (filename.length() == 0) {
+        doc["status"] = "error";
+        doc["message"] = "缺少 file 参数";
+    } else if (!filename.startsWith("/")) {
+        // 只接受绝对路径，避免 "../" 之类越界访问
+        doc["status"] = "error";
+        doc["message"] = "路径必须以 / 开头";
+    } else if (!SPIFFS.exists(filename)) {
+        doc["status"] = "error";
+        doc["message"] = "文件不存在";
+    } else if (SPIFFS.remove(filename)) {
+        doc["status"] = "success";
+        doc["message"] = "文件删除成功";
+    } else {
+        doc["status"] = "error";
+        doc["message"] = "删除失败";
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1586,11 +1733,39 @@ void WebServerManager::handleTFCardDeleteApi() {
 
 void WebServerManager::handlePluginEnableApi() {
     DEBUG_PRINTLN("处理插件启用API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 原实现返回写死的 {"status":"success","message":"插件启用成功"}，
+    // 但根本没碰 PluginManager —— 插件实际状态毫无变化。
+    // 改为真正调用 enablePlugin()，并让 status 反映真实结果。
     JsonDocument doc;
-    doc["status"] = "success";
-    doc["message"] = "插件启用成功";
-    
+    PluginManager* pm = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        pm = container->getPluginManager();
+    }
+
+    String pluginId = server.arg("plugin_id");
+
+    if (pm == nullptr) {
+        doc["status"] = "unavailable";
+        doc["message"] = "插件管理器不可用";
+    } else if (pluginId.length() == 0) {
+        doc["status"] = "error";
+        doc["message"] = "缺少 plugin_id 参数";
+    } else if (pm->enablePlugin(std::string(pluginId.c_str()))) {
+        doc["status"] = "success";
+        doc["message"] = "插件启用成功";
+    } else {
+        doc["status"] = "error";
+        doc["message"] = "插件启用失败（插件不存在或无法启用）";
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1598,11 +1773,37 @@ void WebServerManager::handlePluginEnableApi() {
 
 void WebServerManager::handlePluginDisableApi() {
     DEBUG_PRINTLN("处理插件禁用API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 同 handlePluginEnableApi：原先是返回 success 但什么都没做。
     JsonDocument doc;
-    doc["status"] = "success";
-    doc["message"] = "插件禁用成功";
-    
+    PluginManager* pm = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        pm = container->getPluginManager();
+    }
+
+    String pluginId = server.arg("plugin_id");
+
+    if (pm == nullptr) {
+        doc["status"] = "unavailable";
+        doc["message"] = "插件管理器不可用";
+    } else if (pluginId.length() == 0) {
+        doc["status"] = "error";
+        doc["message"] = "缺少 plugin_id 参数";
+    } else if (pm->disablePlugin(std::string(pluginId.c_str()))) {
+        doc["status"] = "success";
+        doc["message"] = "插件禁用成功";
+    } else {
+        doc["status"] = "error";
+        doc["message"] = "插件禁用失败（插件不存在或无法禁用）";
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
@@ -1610,11 +1811,37 @@ void WebServerManager::handlePluginDisableApi() {
 
 void WebServerManager::handlePluginDeleteApi() {
     DEBUG_PRINTLN("处理插件删除API请求");
-    
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"status\": \"error\", \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 同 handlePluginEnableApi：原先返回 success 但没调用任何删除逻辑。
     JsonDocument doc;
-    doc["status"] = "success";
-    doc["message"] = "插件删除成功";
-    
+    PluginManager* pm = nullptr;
+    auto* container = DependencyInjectionContainer::getInstance();
+    if (container != nullptr) {
+        pm = container->getPluginManager();
+    }
+
+    String pluginId = server.arg("plugin_id");
+
+    if (pm == nullptr) {
+        doc["status"] = "unavailable";
+        doc["message"] = "插件管理器不可用";
+    } else if (pluginId.length() == 0) {
+        doc["status"] = "error";
+        doc["message"] = "缺少 plugin_id 参数";
+    } else if (pm->unregisterPlugin(std::string(pluginId.c_str()))) {
+        doc["status"] = "success";
+        doc["message"] = "插件删除成功";
+    } else {
+        doc["status"] = "error";
+        doc["message"] = "插件删除失败（插件不存在）";
+    }
+
     String jsonResponse;
     serializeJson(doc, jsonResponse);
     server.send(200, "application/json", jsonResponse);
