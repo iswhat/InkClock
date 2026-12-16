@@ -319,7 +319,7 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
 
 ---
 
-### M-05 固件自身跑 55 条路由的 Web 服务器 —— 双管理入口架构风险 ⚠️
+### M-05 固件自身跑 55 条路由的 Web 服务器 —— 双管理入口架构风险 ⚠️（已核实并部分修复）
 
 **实测证据**（`code/src/application/web_server.cpp`）
 
@@ -334,15 +334,58 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
 | TF卡 | `/api/tfcard/files` `/api/tfcard/delete` `/api/tfcard/status` |
 | 其他 | `/api/control` `/api/refresh` `/api/sync` `/api/push` `/factory_reset` |
 
-**架构问题**
+**原审计结论有误，已按实测更正**
+
+原文称「危险操作直接可达，设备端认证实现远弱于后台」。逐函数核实后**不成立**：
+
+| handler | 认证 | 权限 | 实际行为 |
+|---|---|---|---|
+| `handleFirmwareUpdate` | `isAuthenticated()` | — | 有保护 |
+| `handleAddUser` / `handleUpdateUser` / `handleDeleteUser` | `isAuthenticated()` | `PERMISSION_ADMIN` | 有保护 |
+| `handleDeletePlugin` / `handleAddPlugin` / `handleUpdatePlugin` | `isAuthenticated()` | — | 有保护 |
+| `handleFactoryReset` | 无 | 无 | **空壳**（只 302 回 `/settings`） |
+| `handleRemoteControl`（`/api/control`） | 无 | 无 | **空壳**（3 行，硬编码 `success:true`） |
+| `handleDataSync`（`/api/sync`） | 无 | 无 | **空壳**（硬编码 `Data synced`） |
+| `handleTFCardStatusApi` | 无 | 无 | 写死 `total=1024/free=800` |
+| `handleTFCardFilesApi` | 无 | 无 | 两个假文件，注释自写「模拟文件数据」 |
+| `handleTFCardDeleteApi` | 无 | 无 | 不管传什么文件名都返回「删除成功」 |
+| `handleSensorData` | 无 | 无 | `valid=false` 且字段未初始化，却返回 `status:"success"` |
+| `handlePluginListApi` | 无 | 无 | 假插件「天气插件 / 股票插件」 |
+| `handleUserListApi` | `isAuthenticated()` | `PERMISSION_ADMIN` | 写死单条 admin |
+| `handlePluginEnableApi` / `DisableApi` / `DeleteApi` | 无 | 无 | 返回 success 但未调用 PluginManager |
+| `handleRefreshDisplay` | 无 | 无 | 返回 success 但未调用显示子系统 |
+
+**真实问题是「空壳接口假报成功」，而非「越权」**：无认证的那批接口恰恰都没实现真正
+的危险操作，所以没造成实际损害；但前端拿到 `success: true` 会误以为生效，
+排查时读者会责备流程正常，实际什么都没发生。这比直接报错更难定位。
+
+**已修复（本次提交）**
+
+- `handleRemoteControl` / `handleDataSync` → 加认证，返回 501 `not_implemented`
+  （远程控制/同步由后台下发，这里不做重复实现）
+- `handleTFCardStatusApi` → 加认证，返回真实 `getStorageMediumInfo(STORAGE_TFCARD)`
+- `handleTFCardFilesApi` → 加认证，真实遍历 SPIFFS
+- `handleTFCardDeleteApi` → 加认证 + 参数校验（必须 `/` 开头）+ 真实 `SPIFFS.remove()`
+- `handleSensorData` → 加认证，真实 `sensorManager->getSensorData()`，无数据时 `status:"no_data"`
+- `handlePluginListApi` → 加认证，真实 `PluginManager::getAllPlugins()`
+- `handleUserListApi` → 读真实 `web_server.auth.username`/`passwordHash`
+- `handlePluginEnableApi` / `DisableApi` / `DeleteApi` → 加认证，真实调用
+  `enablePlugin()` / `disablePlugin()` / `unregisterPlugin()`
+- `handleRefreshDisplay` → 加认证，真实调用 `dm->updateDisplay()`
+
+**未修复：仍需产品决策的问题**
 
 1. **两套管理系统**：设备本地面板（55 路由）与后台管理系统（118 路由）功能重叠，
    但**数据不互通** —— 在设备面板加的用户，后台看不到；反之亦然。
+   已确认设备面板用户体系只支持单账号（`web_server.auth.username` 单组凭据），
+   `handleUserListApi` 已加 `note` 字段说明「多用户请使用后台管理系统」。
 2. **双重认证体系**：设备面板用 `WEB_SERVER_DEFAULT_PASSWORD`，后台用 `users` 表 +
    `ApiAuthMiddleware`，两套密码互不相干。
-3. **安全面扩大**：设备暴露在局域网，`/factory_reset`、`/api/firmware/update` 等
-   危险操作直接可达，且设备端认证实现远弱于后台。
-4. **维护成本翻倍**：任何功能变更要改两处。
+3. **维护成本翻倍**：任何功能变更要改两处。
+4. **`handleFactoryReset` 仍是空壳**（只 302），恢复出厂没有真实实现。
+5. **路由重复注册**：`/api/control`、`/api/sync`、`/api/refresh`、`/delete_plugin`、
+   `/enable_plugin`、`/disable_plugin` 各注册了 3 次（HTTP_GET + HTTP_POST + 无方法限定）。
+   实测未观察到冲突（后注册覆盖前者），但属冗余，待清理。
 
 **建议**
 - 明确产品定位：设备面板定位为「**离线应急维护**」（仅在无网时可用），后台为「**主管理入口**」
@@ -410,7 +453,7 @@ coresystem/platform_abstraction.cpp: 2 处
 | M-02 | 两大文件过大 | 🟡 中 | 可维护性 | 高 |
 | M-03 | 35 个假开关宏 | 🟡 中 | 配置误导 + Flash | 中 |
 | M-04 | `.env` 与 `.env.example` 不一致 | 🟡 中 | 部署 | 低 |
-| M-05 | 设备面板与后台双入口 | 🟡 中 | 架构 | 高（需决策） |
+| M-05 | 设备面板与后台双入口 | 🟡 中 | 架构 | 高（需决策）→ 已部分修复 |
 | M-06 | 20 处 blocking delay | 🟡 中 | 稳定性 | 中 |
 
 ```
