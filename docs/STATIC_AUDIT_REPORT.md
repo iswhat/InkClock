@@ -415,11 +415,24 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
    `handleAddUser`、`handleUpdateUser`、`handleDeleteUser` 都有 `isAuthenticated()`，
    用户类还有 `PERMISSION_ADMIN`。真正的无认证接口全都是空壳，已逐一修复。
 
-**后续可做（非紧急）**
+**恢复出厂的完整流程（已完成）**
 
-- 恢复出厂目前只调用了 `resetConfig(CONFIG_LEVEL_PERSISTENT)` 并清空
-  `web_server.auth.*`，尚未清空 SPIFFS 里的用户数据文件（消息、股票、
-  字体等）。需要先确定哪些路径属于「用户数据」。
+在 `resetConfig(CONFIG_LEVEL_PERSISTENT)` + 清空 `web_server.auth.*` 之外，
+补上了清空 SPIFFS 用户数据：
+
+| 删除 | 保留 |
+|---|---|
+| `/messages.json` 消息 | `/device_id.txt` 设备身份 |
+| `/stocks.json` 自选股票 | `/config.json`（由 resetConfig 处理） |
+| `/scenes.json` 场景配置 | `/firmware.bin` 固件本体 |
+| `/wifi_config.txt` WiFi 凭据 | `/plugins/` 编译期插件元数据 |
+| `/error_log.txt` 错误日志 | |
+
+关键判断：**`/device_id.txt` 不能删**。它由服务端注册时下发，
+删掉等于让设备「换一个身份」—— 后台那条设备记录会变成孤儿，
+重新注册还会产生重复设备。恢复出厂不该改变设备身份。
+
+删除失败不阻断重启（配置已回默认，属可接受状态），仅在串口日志中记录数量。
 
 
 ---

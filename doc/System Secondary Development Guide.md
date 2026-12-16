@@ -686,10 +686,21 @@ The system supports two factory reset methods:
 - **Hardware hard reset**: Triggered by long-pressing the button for more than 5 seconds
 
 **Reset process**:
-1. Clear all configuration data
-2. Reset all module states
-3. Restart device
-4. Enter initial configuration mode
+1. Clear all configuration data (`ConfigManager::resetConfig(CONFIG_LEVEL_PERSISTENT)`)
+2. Clear the on-device panel credentials; a random password is regenerated on next boot
+3. Delete SPIFFS user data: `/messages.json` `/stocks.json` `/scenes.json`
+   `/wifi_config.txt` `/error_log.txt`
+4. Reset all module states
+5. Restart device
+6. Enter initial configuration mode
+
+**Intentionally preserved**:
+- `/device_id.txt` — device identity, issued by the server at registration. Deleting
+  it orphans the backend's device record and causes duplicate devices on re-registration;
+  a factory reset should not change device identity
+- `/config.json` — already reset by step 1
+- `/firmware.bin` — the firmware itself
+- `/plugins/` — compile-time registered plugin metadata
 
 ## 8. Power Management
 

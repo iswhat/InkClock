@@ -1287,7 +1287,48 @@ void WebServerManager::handleFactoryReset() {
         cfg->saveConfig();
     }
 
-    DEBUG_PRINTLN("恢复出厂完成，即将重启");
+    // ------------------------------------------------------------------
+    // 清空 SPIFFS 里的用户数据（上一轮只清了 config，没清这些）
+    //
+    // 不删的东西及原因：
+    //   /device_id.txt  设备身份 —— 由服务端注册时下发。删掉等于让设备
+    //                   「换个身份」：后台那条设备记录会变成孤儿，重新
+    //                   注册还会产生重复设备。恢复出厂不该改变设备身份。
+    //   /config.json    已由上面的 resetConfig() 处理
+    //   /firmware.bin   固件本体，删了设备跑不起来
+    //   /plugins/       编译期注册的插件元数据
+    // ------------------------------------------------------------------
+    const char* userDataFiles[] = {
+        "/messages.json",
+        "/stocks.json",
+        "/scenes.json",
+        "/wifi_config.txt",
+        "/error_log.txt",
+    };
+
+    int removedCount = 0;
+    int failedCount = 0;
+
+    for (size_t i = 0; i < sizeof(userDataFiles) / sizeof(userDataFiles[0]); ++i) {
+        if (!SPIFFS.exists(userDataFiles[i])) {
+            continue;
+        }
+        if (SPIFFS.remove(userDataFiles[i])) {
+            ++removedCount;
+            DEBUG_PRINT("已删除用户数据: ");
+            DEBUG_PRINTLN(userDataFiles[i]);
+        } else {
+            ++failedCount;
+            DEBUG_PRINT("删除失败: ");
+            DEBUG_PRINTLN(userDataFiles[i]);
+        }
+    }
+
+    DEBUG_PRINT("恢复出厂完成，即将重启。用户数据删除 ");
+    DEBUG_PRINT(removedCount);
+    DEBUG_PRINT(" 个，失败 ");
+    DEBUG_PRINT(failedCount);
+    DEBUG_PRINTLN(" 个");
 
     if (configOk) {
         server.send(200, "application/json",
