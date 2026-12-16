@@ -180,6 +180,34 @@ npm run deploy           # deploy
 The 14 `device-screen-*` layout pages are mostly static mockups; API wiring is
 in progress.
 
+### Boundaries between the two management entry points
+
+This project has two web entry points. **They are not duplicates — they are
+deliberately scoped differently**:
+
+| | Admin backend (`webserver_*/public`) | On-device panel (built into firmware) |
+|---|---|---|
+| Role | **primary management entry** | **offline recovery entry** |
+| URL | the server domain | device hotspot `192.168.4.1` or LAN IP |
+| Auth | `users` table + JWT, multi-account / multi-role | single account (`web_server.auth.*`), random factory password |
+| Data | global: devices, groups, tags, messages, firmware | local only: WiFi, config, device status |
+| Requires | reachable server | **no external service at all** |
+
+**Why the on-device panel cannot be removed**: the device must be able to
+configure WiFi on first boot (step 4 of [Quick Start](#quick-start)), and at
+that moment the server is unreachable. The on-device panel is the only thing
+serving that factory-provisioning path.
+
+**So its feature set is intentionally narrow**: only what is needed to restore
+connectivity without a server — WiFi provisioning, network status, device info,
+restart, factory reset. Everything else (multi-user, device groups, firmware
+push, message templates, …) lives only in the admin backend.
+
+**The two do not share data on purpose**: the on-device account is a
+single-account emergency credential and is not in the `users` table; users
+created in the backend do not exist on the device. This is not something to
+"unify".
+
 ---
 
 ## Quick Start

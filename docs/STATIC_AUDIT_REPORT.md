@@ -373,27 +373,54 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
   `enablePlugin()` / `disablePlugin()` / `unregisterPlugin()`
 - `handleRefreshDisplay` → 加认证，真实调用 `dm->updateDisplay()`
 
-**未修复：仍需产品决策的问题**
+**产品决策（已定）：两个入口的职责边界**
 
-1. **两套管理系统**：设备本地面板（55 路由）与后台管理系统（118 路由）功能重叠，
-   但**数据不互通** —— 在设备面板加的用户，后台看不到；反之亦然。
-   已确认设备面板用户体系只支持单账号（`web_server.auth.username` 单组凭据），
-   `handleUserListApi` 已加 `note` 字段说明「多用户请使用后台管理系统」。
-2. **双重认证体系**：设备面板用 `WEB_SERVER_DEFAULT_PASSWORD`，后台用 `users` 表 +
-   `ApiAuthMiddleware`，两套密码互不相干。
-3. **维护成本翻倍**：任何功能变更要改两处。
-4. **`handleFactoryReset` 仍是空壳**（只 302），恢复出厂没有真实实现。
-5. **路由重复注册**：`/api/control`、`/api/sync`、`/api/refresh`、`/delete_plugin`、
-   `/enable_plugin`、`/disable_plugin` 各注册了 3 次（HTTP_GET + HTTP_POST + 无方法限定）。
-   实测未观察到冲突（后注册覆盖前者），但属冗余，待清理。
+- **设备本地面板 = 离线应急维护入口**
+- **管理后台 = 主管理入口**
 
-**建议**
-- 明确产品定位：设备面板定位为「**离线应急维护**」（仅在无网时可用），后台为「**主管理入口**」
-- 设备面板默认关闭，或仅保留只读诊断页 + WiFi 配网 + 恢复出厂
-- 危险操作（固件刷写、用户管理）仅后台可达
-- 或反向整合：设备面板统一走后台 API 的本地代理
+已写入 `readme.md` / `README_EN.md` 的「管理入口的职责边界」章节。
 
-此问题需**产品决策**，非纯技术修复。
+依据：
+- 设备首次上电必须能配 WiFi（出厂链路第 4 步），此时服务端不可达 ——
+  本地面板是这条链路的唯一承载者，不能删除
+- 后台有 34 个页面、118 条路由；设备面板只支持单账号且凭据为随机生成，
+  两者能力不在一个量级
+- 固件 Flash 已用 94.5%，没空间再在设备端维护一套 userId/role 体系
+
+因此本地面板的能力**有意收窄**为：WiFi 配网、网络状态、设备信息、重启、恢复出厂。
+两者的数据不互通是**预期行为**（本地面板凭据不在 `users` 表里），不需要打通。
+
+**已修复（本轮）**
+
+- `handleFactoryReset` → 真实实现：`isAuthenticated()` + `PERMISSION_ADMIN` +
+  `confirm=1` 防误触 + `resetConfig(CONFIG_LEVEL_PERSISTENT)` +
+  清空 `web_server.auth.*` + `platformReset()`
+  （原实现只有 `server.send(302)` 回设置页，连认证都不查）
+- `handleUploadFont` → 补认证（原先局域网内任何人都能给设备塞字体文件；
+  该接口会调用 `FontManager::uploadFont()` 真实落盘）
+- `handleAddPlugin` → 上传分支原先是空壳（`bool success = true;` 硬编码，
+  算出 pluginPath 后从未写文件），改为明确拒绝并指回编译期 `REGISTER_PLUGIN`。
+  顺带查明 `PluginManager::loadPluginFromFile()` 最后一行是
+  `return false; // 暂时返回false` —— 整条动态加载链路本就是断的，
+  而技术上从 SPIFFS 动态加载本机代码在 ESP32 上不可行
+
+**已核实：两个「问题」不成立**
+
+1. **路由重复注册 = 误报**。原报告称 `/api/control`、`/api/sync`、`/api/refresh`、
+   `/delete_plugin`、`/enable_plugin`、`/disable_plugin` 各注册 3 次 ——
+   那是把 `#if defined(ESP32)` 与 `#elif defined(ESP8266)` 两个**互斥分支**
+   合并统计的结果。按平台展开后：ESP32 有效注册 59 条**无重复**，
+   ESP8266 有效注册 56 条**无重复**。任一平台上每条路径只注册一次，没有遮蔽。
+2. **「危险操作直接可达」不成立**。见上表，`handleFirmwareUpdate`、
+   `handleAddUser`、`handleUpdateUser`、`handleDeleteUser` 都有 `isAuthenticated()`，
+   用户类还有 `PERMISSION_ADMIN`。真正的无认证接口全都是空壳，已逐一修复。
+
+**后续可做（非紧急）**
+
+- 恢复出厂目前只调用了 `resetConfig(CONFIG_LEVEL_PERSISTENT)` 并清空
+  `web_server.auth.*`，尚未清空 SPIFFS 里的用户数据文件（消息、股票、
+  字体等）。需要先确定哪些路径属于「用户数据」。
+
 
 ---
 

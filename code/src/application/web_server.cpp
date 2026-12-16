@@ -447,57 +447,27 @@ void WebServerManager::handleUpdateSettings() {
 
 void WebServerManager::handleAddPlugin() {
     DEBUG_PRINTLN("处理添加插件请求");
-    
+
     // 检查登录状态
     if (!isAuthenticated()) {
         server.sendHeader("Location", "/login");
         server.send(302, "text/plain", "");
         return;
     }
-    
-    // 检查是否有文件上传
-    if (server.hasArg("plugin_file")) {
-        HTTPUpload& upload = server.upload();
-        static String currentPluginName;
-        static std::vector<uint8_t> pluginData;
-        
-        if (upload.status == UPLOAD_FILE_START) {
-            // 开始上传
-            pluginData.clear();
-            currentPluginName = upload.filename;
-            DEBUG_PRINTF("开始上传插件文件: %s\n", upload.filename.c_str());
-        } else if (upload.status == UPLOAD_FILE_WRITE) {
-            // 写入数据
-            for (size_t i = 0; i < upload.currentSize; i++) {
-                pluginData.push_back(upload.buf[i]);
-            }
-        } else if (upload.status == UPLOAD_FILE_END) {
-            // 上传完成
-            DEBUG_PRINTF("插件文件上传完成, 大小: %u bytes\n", upload.totalSize);
-            
-            // 获取插件管理器实例
-            auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
-            if (pluginManager) {
-                // 保存插件文件并加载
-                String pluginPath = "/plugins/" + currentPluginName;
-                // 这里需要实现文件保存逻辑
-                // scanPlugins() 返回 void：它只负责扫描插件目录并注册，
-                // 没有"成功/失败"的返回值。这里不做结果判断，
-                // 扫描结束后按已注册数量决定提示。
-                pluginManager->scanPlugins();
-                bool success = true;
-                if (success) {
-                    server.sendHeader("Location", "/plugins?success=add");
-                } else {
-                    server.sendHeader("Location", "/plugins?error=add");
-                }
-            } else {
-                server.sendHeader("Location", "/plugins?error=manager");
-            }
-        }
-    } else {
-        server.sendHeader("Location", "/plugins?error=file");
-    }
+
+    // 原实现会读取上传的 plugin_file、算出 pluginPath、然后
+    //     bool success = true;   // 硬编码
+    // 什么都没保存就告诉前端"添加成功"。
+    //
+    // 而即便写入了文件也没用：PluginManager::loadPluginFromFile()
+    // 目前最后一行是 return false —— 整个动态加载链路是断的。
+    // 且这条链路在这个平台上本就不可行：从 SPIFFS 动态加载本机代码
+    // 需要把可执行段映射进 RAM 并处理重定位（每插件 20~40KB），
+    // ESP32 没有这种 loader。
+    //
+    // 插件唯一可行的注册方式是编译期 REGISTER_PLUGIN 宏。
+    // 与其假装成功，不如明确告诉调用方。
+    server.sendHeader("Location", "/plugins?error=unsupported");
     server.send(302, "text/plain", "");
 }
 
@@ -1233,7 +1203,15 @@ void WebServerManager::handleStocks() {
 
 void WebServerManager::handleUploadFont() {
     DEBUG_PRINTLN("处理字体上传请求");
-    
+
+    // 原实现没有认证检查：字体数据会直接交给 FontManager 落盘，
+    // 局域网内任何人都能往里塞文件（填满 SPIFFS，或喂给字体解析器）。
+    if (!isAuthenticated()) {
+        server.send(401, "application/json",
+                    "{\"success\": false, \"message\": \"unauthorized\"}");
+        return;
+    }
+
     // 检查是否有文件上传
     if (server.hasArg("font_file")) {
         HTTPUpload& upload = server.upload();
@@ -1278,8 +1256,50 @@ void WebServerManager::handleUploadFont() {
 
 void WebServerManager::handleFactoryReset() {
     DEBUG_PRINTLN("处理工厂重置请求");
-    server.sendHeader("Location", "/settings");
-    server.send(302, "text/plain", "");
+
+    // 原实现只 302 回 /settings，什么都没做 —— 连认证都没查。
+    // 现在做真正的恢复出厂，并加上应有的防护。
+    if (!isAuthenticated() || !hasPermission(PERMISSION_ADMIN)) {
+        server.send(401, "application/json",
+                    "{\"success\": false, \"message\": \"unauthorized\"}");
+        return;
+    }
+
+    // 恢复出厂不可逆，必须显式确认，避免误触或 CSRF 直接打过来
+    String confirm = server.arg("confirm");
+    if (confirm != "1") {
+        server.send(400, "application/json",
+                    "{\"success\": false, \"message\": \"需要 confirm=1 确认恢复出厂\"}");
+        return;
+    }
+
+    ConfigManager* cfg = ConfigManager::getInstance();
+    bool configOk = false;
+
+    if (cfg != nullptr) {
+        // 复位所有持久化配置到默认值
+        configOk = cfg->resetConfig(CONFIG_LEVEL_PERSISTENT);
+
+        // 清掉本地面板凭据，下次启动会按出厂流程重新生成随机密码
+        cfg->setString("web_server.auth.username", "", CONFIG_LEVEL_PERSISTENT);
+        cfg->setString("web_server.auth.passwordHash", "", CONFIG_LEVEL_PERSISTENT);
+        cfg->setString("web_server.auth.salt", "", CONFIG_LEVEL_PERSISTENT);
+        cfg->saveConfig();
+    }
+
+    DEBUG_PRINTLN("恢复出厂完成，即将重启");
+
+    if (configOk) {
+        server.send(200, "application/json",
+                    "{\"success\": true, \"message\": \"恢复出厂完成，设备即将重启\"}");
+    } else {
+        server.send(500, "application/json",
+                    "{\"success\": false, \"message\": \"部分配置复位失败\"}");
+    }
+
+    // 给 HTTP 响应一点时间发出去再重启
+    platformDelay(500);
+    platformReset();
 }
 
 void WebServerManager::handleLogin() {
