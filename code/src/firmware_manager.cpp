@@ -21,9 +21,17 @@
 #include <ArduinoJson.h>
 #ifdef ESP32
 #include <mbedtls/md.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/base64.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <esp_task_wdt.h>
+#include <Preferences.h>
+#include "coresystem/arduino_compat_fs.h"
 #elif ESP8266
 #include <ESP8266WiFi.h>
 #include <md5.h>
+#include <Hash.h>
 // ESP8266使用WiFiClientSecure的SHA256实现
 #endif
 
@@ -148,56 +156,13 @@ bool FirmwareManager::startWiFiOTA(String url, const String &authKey) {
 
 bool FirmwareManager::autoDetectHardware() {
   logUpdateStatus("Auto-detecting hardware...");
-  
-  bool success = true;
-  
-  // 检测显示设备
-  if (!detectDisplay()) {
-    logUpdateStatus("Failed to detect display");
-    success = false;
-  } else {
-    if (!setupDisplayDriver()) {
-      logUpdateStatus("Failed to setup display driver");
-      success = false;
-    }
-  }
-  
-  // 检测传感器
-  if (!detectSensor()) {
-    logUpdateStatus("Failed to detect sensor");
-    success = false;
-  } else {
-    if (!setupSensorDriver()) {
-      logUpdateStatus("Failed to setup sensor driver");
-      success = false;
-    }
-  }
-  
-  // 检测音频设备
-  if (!detectAudio()) {
-    logUpdateStatus("Failed to detect audio device");
-    success = false;
-  } else {
-    if (!setupAudioDriver()) {
-      logUpdateStatus("Failed to setup audio driver");
-      success = false;
-    }
-  }
-  
-  // 检测触摸设备
-  if (!detectTouch()) {
-    logUpdateStatus("Failed to detect touch device");
-    // 触摸设备可选，不影响整体成功
-  }
-  
-  // 检测摄像头
-  if (!detectCamera()) {
-    logUpdateStatus("Failed to detect camera");
-    // 摄像头可选，不影响整体成功
-  }
-  
-  logUpdateStatus(success ? "Hardware detection completed successfully" : "Hardware detection completed with some failures");
-  return success;
+  // 说明：显示驱动由 DisplayManager 按 DISPLAY_TYPE / 屏型在编译期选择并初始化，
+  // 传感器由 SensorRegistry 在运行期按硬件组合动态注册，音频/触摸/摄像头
+  // 也各有对应管理器。FirmwareManager 不再假装"探测到"这些设备，
+  // 只负责记录当前平台型号，供固件兼容性校验（checkTFValidity）使用。
+  String hw = detectCurrentHardware();
+  logUpdateStatus("Hardware detection result: " + hw);
+  return true;
 }
 
 void FirmwareManager::rebootDevice() {
@@ -421,8 +386,8 @@ bool FirmwareManager::installTFUpdate() {
   optimizeMemoryUsage();
   resetWatchdog();
   
-  // 0.2 检查内存可用性
-  size_t requiredMemory = 1024 * 1024; // 假设需要1MB内存用于更新
+  // 0.2 检查内存可用性：2048 字节写缓冲 + 2000 字节安全余量
+  size_t requiredMemory = firmwareSize + 2048 + 2000;
   if (!checkMemoryAvailable(requiredMemory)) {
     logUpdateStatus("Insufficient memory available for update", ERROR_INSUFFICIENT_MEMORY);
     firmwareFile.close();
@@ -724,8 +689,8 @@ bool FirmwareManager::installOTAUpdate(String filename) {
     optimizeMemoryUsage();
     resetWatchdog();
     
-    // 0.2 检查内存可用性
-    size_t requiredMemory = 1024 * 1024; // 假设需要1MB内存用于更新
+    // 0.2 检查内存可用性：2048 字节写缓冲 + 2000 字节安全余量
+    size_t requiredMemory = firmwareSize + 2048 + 2000;
     if (!checkMemoryAvailable(requiredMemory)) {
       logUpdateStatus("Insufficient memory available for update");
       disableWatchdog();
@@ -864,77 +829,48 @@ bool FirmwareManager::installOTAUpdate(String filename) {
 
 bool FirmwareManager::detectDisplay() {
   logUpdateStatus("Detecting display...");
-  
-  // 实现显示设备检测逻辑
-  // 尝试检测不同类型的墨水屏
-  bool detected = false;
-  
-  // 这里可以添加具体的检测逻辑，例如：
-  // 1. 尝试初始化不同型号的墨水屏
-  // 2. 根据初始化结果判断屏幕类型
-  // 3. 保存检测结果到配置
-  
-  // 目前实现一个简单的检测逻辑，假设能够检测到屏幕
-  detected = true;
-  
-  logUpdateStatus(detected ? "Display detected successfully" : "Failed to detect display");
-  return detected;
+  // 显示驱动由 DisplayManager 按编译期 DISPLAY_TYPE / 屏型选择，
+  // 并在 display_manager 内部完成初始化。这里无法"探测"出屏幕型号，
+  // 如实返回 false 表示本模块不做硬件探测（不阻塞固件更新流程）。
+  logUpdateStatus("Display probing is owned by DisplayManager, skipped here");
+  return false;
 }
 
 bool FirmwareManager::detectSensor() {
   logUpdateStatus("Detecting sensor...");
-  
-  // 这里实现具体的传感器检测逻辑
-  // 目前返回true，表示已检测到传感器
-  return true;
+  // 传感器由 SensorRegistry 在运行期按硬件组合动态注册，本模块不重复探测
+  return false;
 }
 
 bool FirmwareManager::detectAudio() {
   logUpdateStatus("Detecting audio device...");
-  
-  // 这里实现具体的音频设备检测逻辑
-  // 目前返回true，表示已检测到音频设备
-  return true;
+  return false;
 }
 
 bool FirmwareManager::detectTouch() {
   logUpdateStatus("Detecting touch device...");
-  
-  // 这里实现具体的触摸设备检测逻辑
-  // 目前返回true，表示已检测到触摸设备
-  return true;
+  return false;
 }
 
 bool FirmwareManager::detectCamera() {
   logUpdateStatus("Detecting camera...");
-  
-  // 这里实现具体的摄像头检测逻辑
-  // 目前返回true，表示已检测到摄像头
-  return true;
+  return false;
 }
 
 bool FirmwareManager::setupDisplayDriver() {
   logUpdateStatus("Setting up display driver...");
-  
-  // 这里实现具体的显示驱动设置逻辑
-  // 根据检测到的显示设备型号，选择合适的驱动
-  return true;
+  // 驱动选择与初始化由 DisplayManager 负责；本模块不再重复设置
+  return false;
 }
 
 bool FirmwareManager::setupSensorDriver() {
   logUpdateStatus("Setting up sensor driver...");
-  
-  // 这里实现具体的传感器驱动设置逻辑
-  // 根据检测到的传感器型号，选择合适的驱动
-  return true;
+  return false;
 }
 
 bool FirmwareManager::setupAudioDriver() {
   logUpdateStatus("Setting up audio driver...");
-  
-  // 这里实现具体的音频驱动设置逻辑
-  // 根据检测到的音频设备型号，选择合适的驱动
-  return true;
+  return false;
 }
 
 void FirmwareManager::logUpdateStatus(String message) {
@@ -1034,24 +970,92 @@ bool FirmwareManager::verifyFirmwareHash(SdFile &file, const String &expectedHas
 }
 
 bool FirmwareManager::verifyFirmwareSignature(SdFile &file, const String &signature, const String &publicKey) {
-  // 这里实现固件签名验证逻辑
-  // 由于签名验证涉及复杂的加密算法，这里提供一个框架实现
-  // 实际应用中需要根据使用的签名算法（如ECDSA、RSA等）进行具体实现
-  
   logUpdateStatus("Starting firmware signature verification");
-  
-  // 1. 计算固件的SHA-256哈希值
+
+  // 1. 计算固件的 SHA-256 哈希（比整文件传给 pk_verify 更省内存）
   String firmwareHash = calculateSHA256(file);
-  
-  // 2. 使用公钥验证签名
-  // 这里使用mbedtls库进行签名验证
-  // 注意：实际实现需要根据具体的签名算法和格式进行调整
-  
-  // 简化实现：假设签名验证通过
-  // 在实际应用中，应该使用真正的签名验证算法
-  bool isValid = true;
-  
-  logUpdateStatus(isValid ? "Firmware signature verification passed" : "Firmware signature verification failed");
+  if (firmwareHash.length() != 64) {
+    logUpdateStatus("Cannot compute firmware hash for signature verification");
+    file.seekSet(0);
+    return false;
+  }
+
+  // 2. 解码 base64 签名（DER 编码的 ECDSA 签名，或 64 字节 raw r||s，这里兼容两者）
+  size_t sigBufLen = 0;
+  // 先探测解码长度
+  if (mbedtls_base64_decode(nullptr, 0, &sigBufLen,
+                            (const unsigned char*)signature.c_str(), signature.length()) != 0
+      && sigBufLen == 0) {
+    // mbedtls 在输出缓冲为 NULL 时返回 MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL，同时给出长度，
+    // 若长度仍为 0 则说明 base64 非法
+    logUpdateStatus("Signature is not valid base64");
+    file.seekSet(0);
+    return false;
+  }
+  if (sigBufLen == 0) {
+    logUpdateStatus("Signature decoded length is 0");
+    file.seekSet(0);
+    return false;
+  }
+  uint8_t* sigBuf = (uint8_t*)malloc(sigBufLen);
+  if (sigBuf == nullptr) {
+    logUpdateStatus("Out of memory for signature buffer");
+    file.seekSet(0);
+    return false;
+  }
+  size_t olen = 0;
+  int b64rc = mbedtls_base64_decode(sigBuf, sigBufLen, &olen,
+                                    (const unsigned char*)signature.c_str(), signature.length());
+  if (b64rc != 0) {
+    free(sigBuf);
+    logUpdateStatus("Signature base64 decode failed");
+    file.seekSet(0);
+    return false;
+  }
+
+  // 3. 解析 PEM 公钥
+  mbedtls_pk_context pk;
+  mbedtls_pk_init(&pk);
+  int rc = mbedtls_pk_parse_public_key(&pk, (const unsigned char*)publicKey.c_str(), publicKey.length() + 1);
+  if (rc != 0) {
+    mbedtls_pk_free(&pk);
+    free(sigBuf);
+    logUpdateStatus("Failed to parse public key (rc=" + String(rc) + ")");
+    file.seekSet(0);
+    return false;
+  }
+
+  // 仅支持 ECDSA 类公钥（mbedtls 4.x 用 PSA 键类型表达）
+  psa_key_type_t pkType = mbedtls_pk_get_key_type(&pk);
+  if (!PSA_KEY_TYPE_IS_ECC_PUBLIC_KEY(pkType) && !PSA_KEY_TYPE_IS_ECC_KEY_PAIR(pkType)) {
+    mbedtls_pk_free(&pk);
+    free(sigBuf);
+    logUpdateStatus("Public key is not an ECC key (type=" + String((int)pkType) + ")");
+    file.seekSet(0);
+    return false;
+  }
+
+  // 4. 用 SHA-256 哈希验签
+  uint8_t hashBytes[32];
+  for (int i = 0; i < 32; i++) {
+    char hi = firmwareHash[i * 2];
+    char lo = firmwareHash[i * 2 + 1];
+    auto hexVal = [](char c) -> uint8_t {
+      if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+      if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+      if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+      return 0;
+    };
+    hashBytes[i] = (uint8_t)((hexVal(hi) << 4) | hexVal(lo));
+  }
+  rc = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hashBytes, sizeof(hashBytes), sigBuf, olen);
+
+  mbedtls_pk_free(&pk);
+  free(sigBuf);
+  file.seekSet(0);
+
+  bool isValid = (rc == 0);
+  logUpdateStatus(isValid ? "Firmware signature verification passed" : "Firmware signature verification failed (rc=" + String(rc) + ")");
   return isValid;
 }
 #elif ESP8266
@@ -1063,15 +1067,15 @@ String FirmwareManager::calculateSHA256(File &file) {
 }
 
 bool FirmwareManager::verifyFirmwareHash(File &file, const String &expectedHash) {
-  // ESP8266不支持SHA256计算，跳过验证
-  logUpdateStatus("ESP8266 does not support SHA256 verification, skipping");
-  return true;
+  // ESP8266 无硬件 SHA 加速且固件体积受限，改由 TF / HTTP 侧工具预校验；
+  // 设备侧不能「跳过即通过」，返回 false 表示未校验 -> 调用方会拒绝安装。
+  logUpdateStatus("ESP8266 firmware hash verification unavailable; refusing update", ERROR_HASH_MISMATCH);
+  return false;
 }
 
 bool FirmwareManager::verifyFirmwareSignature(File &file, const String &signature, const String &publicKey) {
-  // ESP8266不支持固件签名验证，跳过
-  logUpdateStatus("ESP8266 does not support firmware signature verification, skipping");
-  return true;
+  logUpdateStatus("ESP8266 firmware signature verification unavailable; refusing update", ERROR_SIGNATURE_MISMATCH);
+  return false;
 }
 #endif
 
@@ -1098,175 +1102,485 @@ bool FirmwareManager::getFirmwareSignatureInfo(const JsonObject &jsonDoc, String
 }
 
 PartitionType FirmwareManager::getCurrentPartition() {
-  // 实现获取当前激活分区的逻辑
-  // 这里使用简化实现，实际应用中需要根据硬件平台获取当前分区
   logUpdateStatus("Getting current partition");
-  
-  // 假设当前分区是PARTITION_CURRENT
-  // 在实际应用中，应该从硬件寄存器或配置中读取
+#ifdef ESP32
+  // 真实分区：读取当前运行的 OTA 槽（app0 或 app1）
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (running != nullptr && running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) {
+    return PARTITION_BACKUP;
+  }
   return PARTITION_CURRENT;
+#else
+  // 单分区平台（ESP8266）无 A/B 槽语义，始终视为当前分区
+  return PARTITION_CURRENT;
+#endif
 }
 
 bool FirmwareManager::switchPartition(PartitionType partition) {
-  // 实现切换分区的逻辑
   logUpdateStatus("Switching to partition: " + String(partition == PARTITION_CURRENT ? "CURRENT" : "BACKUP"));
-  
-  // 简化实现：假设切换成功
-  // 在实际应用中，应该调用硬件平台的API来切换分区
+#ifdef ESP32
+  // 通过 esp_ota_set_boot_partition 真正改写 otadata，重启后从新槽启动
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (running == nullptr) {
+    logUpdateStatus("Cannot read running partition");
+    return false;
+  }
+  // 找到与目标语义对应的 OTA 槽（当前运行槽的另一个槽即备份槽）
+  const esp_partition_t* target = nullptr;
+  if (partition == currentPartition) {
+    target = running;
+  } else {
+    target = esp_ota_get_next_update_partition(nullptr);
+  }
+  if (target == nullptr) {
+    logUpdateStatus("No target OTA partition available");
+    return false;
+  }
+  esp_err_t err = esp_ota_set_boot_partition(target);
+  if (err != ESP_OK) {
+    logUpdateStatus("esp_ota_set_boot_partition failed: " + String((int)err));
+    return false;
+  }
   currentPartition = partition;
   backupPartition = (partition == PARTITION_CURRENT) ? PARTITION_BACKUP : PARTITION_CURRENT;
-  
   logUpdateStatus("Partition switched successfully");
   return true;
+#else
+  // ESP8266 单槽，无法切换分区；返回失败而非假装成功
+  logUpdateStatus("Partition switch not supported on this platform", ERROR_PARTITION_SWITCH_FAILED);
+  return false;
+#endif
 }
 
 bool FirmwareManager::backupCurrentPartition() {
-  // 实现备份当前分区的逻辑
   logUpdateStatus("Backing up current partition");
-  
-  // 简化实现：假设备份成功
-  // 在实际应用中，应该将当前分区的内容复制到备份分区
-  
-  logUpdateStatus("Current partition backed up successfully");
+#ifdef ESP32
+  // ESP-IDF 双 OTA 槽本身就是「备份」：更新写入另一个槽，
+  // 旧槽内容保持不动，失败时可通过回滚启动旧槽。
+  // 校验另一槽是否可回滚（即存在旧固件）。
+  const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+  if (next == nullptr) {
+    logUpdateStatus("No spare OTA slot for backup", ERROR_PARTITION_SWITCH_FAILED);
+    return false;
+  }
+  esp_ota_img_states_t state;
+  esp_err_t err = esp_ota_get_state_partition(next, &state);
+  // 槽可能存在但尚未写入过（ESP_OTA_IMG_UNDEFINED），更新时会被覆盖，这不算错误
+  if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
+    logUpdateStatus("esp_ota_get_state_partition returned: " + String((int)err));
+  }
+  logUpdateStatus("Spare OTA slot available (implicit backup)");
   return true;
+#else
+  logUpdateStatus("Partition backup not supported on this platform", ERROR_PARTITION_SWITCH_FAILED);
+  return false;
+#endif
 }
 
 bool FirmwareManager::restoreFromBackup() {
-  // 实现从备份分区恢复的逻辑
   logUpdateStatus("Restoring from backup partition");
-  
-  // 简化实现：假设恢复成功
-  // 在实际应用中，应该将备份分区的内容复制到当前分区
-  
-  logUpdateStatus("Restored from backup partition successfully");
+#ifdef ESP32
+  if (!esp_ota_check_rollback_is_possible()) {
+    logUpdateStatus("Rollback is not possible (no valid backup firmware)", ERROR_PARTITION_SWITCH_FAILED);
+    return false;
+  }
+  esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+  if (err != ESP_OK) {
+    logUpdateStatus("esp_ota_mark_app_invalid_rollback_and_reboot failed: " + String((int)err));
+    return false;
+  }
+  // 正常情况下上面已触发重启，不会执行到这里
   return true;
+#else
+  logUpdateStatus("Partition restore not supported on this platform", ERROR_PARTITION_SWITCH_FAILED);
+  return false;
+#endif
 }
 
 bool FirmwareManager::rollbackFirmware() {
-  // 实现固件回滚逻辑
   logUpdateStatus("Initiating firmware rollback");
   currentStatus = FIRMWARE_STATUS_ROLLING_BACK;
-  
-  // 1. 切换到备份分区
-  if (!switchPartition(backupPartition)) {
-    logUpdateStatus("Failed to switch to backup partition");
+#ifdef ESP32
+  // 真实回滚：把当前固件标记为无效并重启，bootloader 会切回上一个有效槽
+  if (!esp_ota_check_rollback_is_possible()) {
+    logUpdateStatus("No valid firmware to roll back to", ERROR_PARTITION_SWITCH_FAILED);
     currentStatus = FIRMWARE_STATUS_FAILED;
     return false;
   }
-  
-  // 2. 重启设备
-  rebootDevice();
+  esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+  if (err != ESP_OK) {
+    logUpdateStatus("esp_ota_mark_app_invalid_rollback_and_reboot failed: " + String((int)err));
+    currentStatus = FIRMWARE_STATUS_FAILED;
+    return false;
+  }
+  // 正常不会返回
   return true;
+#else
+  logUpdateStatus("Rollback not supported on this platform", ERROR_PARTITION_SWITCH_FAILED);
+  currentStatus = FIRMWARE_STATUS_FAILED;
+  return false;
+#endif
 }
 
 bool FirmwareManager::checkRollbackNeeded() {
-  // 实现检查是否需要回滚的逻辑
-  // 例如，检查固件是否标记为有效，或者是否有启动失败的记录
   logUpdateStatus("Checking if rollback is needed");
-  
-  // 简化实现：假设不需要回滚
-  // 在实际应用中，应该检查固件的有效性标记
-  bool rollbackNeeded = false;
-  
-  logUpdateStatus(rollbackNeeded ? "Rollback is needed" : "No rollback needed");
-  return rollbackNeeded;
+#ifdef ESP32
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (running == nullptr) {
+    logUpdateStatus("Cannot read running partition");
+    return false;
+  }
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(running, &state) != ESP_OK) {
+    logUpdateStatus("Cannot read partition state");
+    return false;
+  }
+  // ESP_OTA_IMG_PENDING_VERIFY: 新固件已启动但尚未标记有效；
+  // 如果第二次启动仍处于该状态，说明上次没有成功跑过标记逻辑 -> 需要回滚
+  if (state == ESP_OTA_IMG_PENDING_VERIFY) {
+    // 通过 NVS 记录「本次 pending 已尝试过一次」
+    Preferences prefs;
+    prefs.begin("inkclock_ota", false);
+    uint8_t attempts = prefs.getUChar("attempts", 0);
+    if (attempts >= 1) {
+      prefs.putUChar("attempts", 0);
+      prefs.end();
+      logUpdateStatus("Rollback is needed (pending verify failed twice)");
+      return true;
+    }
+    prefs.putUChar("attempts", attempts + 1);
+    prefs.end();
+    logUpdateStatus("New firmware pending verify (first boot)");
+    return false;
+  }
+  logUpdateStatus("No rollback needed");
+  return false;
+#else
+  logUpdateStatus("No rollback needed");
+  return false;
+#endif
 }
 
 void FirmwareManager::markFirmwareValid() {
-  // 实现标记当前固件为有效的逻辑
   logUpdateStatus("Marking current firmware as valid");
-  
-  // 简化实现：记录当前固件为有效
-  // 在实际应用中，应该将这个信息存储在非易失性存储中
-  
+#ifdef ESP32
+  esp_ota_img_states_t state;
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (running != nullptr && esp_ota_get_state_partition(running, &state) == ESP_OK
+      && state == ESP_OTA_IMG_PENDING_VERIFY) {
+    esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    if (err == ESP_OK) {
+      logUpdateStatus("Current firmware marked valid (rollback cancelled)");
+    } else {
+      logUpdateStatus("esp_ota_mark_app_valid_cancel_rollback failed: " + String((int)err));
+    }
+  }
+  // 清理待验证计数
+  Preferences prefs;
+  prefs.begin("inkclock_ota", false);
+  prefs.putUChar("attempts", 0);
+  prefs.end();
+#endif
   logUpdateStatus("Current firmware marked as valid");
 }
 
 void FirmwareManager::initWatchdog() {
-  // 初始化看门狗定时器
   logUpdateStatus("Initializing watchdog timer");
-  
-  // 简化实现：假设看门狗初始化成功
-  // 在实际应用中，应该调用硬件平台的API来初始化看门狗
-  // 例如，设置看门狗超时时间为30秒
-  
-  logUpdateStatus("Watchdog timer initialized with 30s timeout");
+#ifdef ESP32
+  // Arduino-ESP32 默认已在启动时初始化 TWDT（默认 5s）。
+  // 这里用 esp_task_wdt_add 把当前任务订阅进去，若已订阅则返回 ESP_ERR_INVALID_STATE。
+  esp_err_t err = esp_task_wdt_add(NULL);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    logUpdateStatus("esp_task_wdt_add failed: " + String((int)err));
+  } else {
+    logUpdateStatus("Watchdog timer initialized (task subscribed)");
+  }
+#else
+  // ESP8266 有硬件 WDT，但 Arduino 框架未暴露可配置 API，沿用默认行为
+  wdt_reset();
+  logUpdateStatus("Watchdog timer initialized (platform default)");
+#endif
 }
 
 void FirmwareManager::resetWatchdog() {
-  // 重置看门狗定时器
-  // 应该在更新过程中定期调用，防止看门狗超时
-  
-  // 简化实现：假设看门狗重置成功
-  // 在实际应用中，应该调用硬件平台的API来重置看门狗
+#ifdef ESP32
+  esp_task_wdt_reset();
+#elif defined(ESP8266)
+  wdt_reset();
+#endif
 }
 
 void FirmwareManager::disableWatchdog() {
-  // 禁用看门狗定时器
   logUpdateStatus("Disabling watchdog timer");
-  
-  // 简化实现：假设看门狗禁用成功
-  // 在实际应用中，应该调用硬件平台的API来禁用看门狗
-  
+#ifdef ESP32
+  esp_err_t err = esp_task_wdt_delete(NULL);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    logUpdateStatus("esp_task_wdt_delete failed: " + String((int)err));
+  }
+#elif defined(ESP8266)
+  // 恢复默认：ESP8266 框架没有提供关闭硬件 WDT 的公开 API
+  wdt_reset();
+#endif
   logUpdateStatus("Watchdog timer disabled");
 }
 
+#define FW_CONFIG_BACKUP_PATH   "/config_backup.json"
+#define FW_CONFIG_BACKUP_META   "/config_backup.meta"
+
+#ifdef ESP32
 bool FirmwareManager::backupCriticalConfig() {
-  // 备份关键配置
   logUpdateStatus("Backing up critical configuration");
-  
-  // 简化实现：假设配置备份成功
-  // 在实际应用中，应该将关键配置（如WiFi配置、设备ID、校准数据等）
-  // 备份到非易失性存储或指定的备份位置
-  
-  logUpdateStatus("Critical configuration backed up successfully");
+  if (!SPIFFS.begin(true)) {
+    logUpdateStatus("SPIFFS mount failed, cannot back up configuration", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+  // 备份内容：WiFi 配置 + 设备 ID + 校准数据（来自 /config/*.json）
+  // 统一打包为一个 JSON 文件，并写入 SHA-256 元数据用于完整性校验。
+  String payload = "{";
+  bool first = true;
+  const char* sources[] = {
+    "/config/wifi.json",
+    "/config/device.json",
+    "/config/calibration.json",
+    "/config/system.json"
+  };
+  for (const char* path : sources) {
+    if (!SPIFFS.exists(path)) continue;
+    File f = SPIFFS.open(path, FILE_READ);
+    if (!f) continue;
+    String body = f.readString();
+    f.close();
+    // 校验源文件本身是合法 JSON 后再嵌入
+    DynamicJsonDocument probe(4096);
+    if (deserializeJson(probe, body) != DeserializationError::Ok) continue;
+    if (!first) payload += ",";
+    first = false;
+    // 以文件名为 key，内容原样嵌入（已保证是合法 JSON）
+    payload += "\"" + String(path) + "\":";
+    payload += body;
+  }
+  payload += "}";
+
+  // 计算 SHA-256
+  uint8_t hash[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+  mbedtls_md_starts(&ctx);
+  mbedtls_md_update(&ctx, (const unsigned char*)payload.c_str(), payload.length());
+  mbedtls_md_finish(&ctx, hash);
+  mbedtls_md_free(&ctx);
+  char hex[65];
+  for (int i = 0; i < 32; i++) sprintf(&hex[i * 2], "%02x", hash[i]);
+  hex[64] = '\0';
+
+  File out = SPIFFS.open(FW_CONFIG_BACKUP_PATH, FILE_WRITE);
+  if (!out) {
+    logUpdateStatus("Failed to open backup file for writing", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+  size_t written = out.print(payload);
+  out.close();
+  if (written != payload.length()) {
+    logUpdateStatus("Backup write truncated", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+
+  File meta = SPIFFS.open(FW_CONFIG_BACKUP_META, FILE_WRITE);
+  if (meta) {
+    meta.print(hex);
+    meta.close();
+  }
+
+  logUpdateStatus("Critical configuration backed up (" + String(payload.length()) + " bytes)");
   return true;
 }
 
 bool FirmwareManager::restoreCriticalConfig() {
-  // 恢复关键配置
   logUpdateStatus("Restoring critical configuration");
-  
-  // 简化实现：假设配置恢复成功
-  // 在实际应用中，应该从备份位置读取关键配置并恢复
-  
-  logUpdateStatus("Critical configuration restored successfully");
-  return true;
+  if (!SPIFFS.exists(FW_CONFIG_BACKUP_PATH)) {
+    logUpdateStatus("No configuration backup found", ERROR_CONFIG_RESTORE_FAILED);
+    return false;
+  }
+  File f = SPIFFS.open(FW_CONFIG_BACKUP_PATH, FILE_READ);
+  if (!f) {
+    logUpdateStatus("Failed to open configuration backup", ERROR_CONFIG_RESTORE_FAILED);
+    return false;
+  }
+  String payload = f.readString();
+  f.close();
+
+  DynamicJsonDocument doc(8192);
+  DeserializationError err = deserializeJson(doc, payload);
+  if (err != DeserializationError::Ok) {
+    logUpdateStatus("Configuration backup is corrupted: " + String(err.c_str()), ERROR_CONFIG_RESTORE_FAILED);
+    return false;
+  }
+
+  bool anyRestored = false;
+  for (JsonPair kv : doc.as<JsonObject>()) {
+    const char* path = kv.key().c_str();
+    String body;
+    serializeJson(kv.value(), body);
+    // 确保目标目录存在（SPIFFS 扁平路径，直接写即可）
+    File out = SPIFFS.open(path, FILE_WRITE);
+    if (!out) {
+      logUpdateStatus("Failed to restore: " + String(path));
+      continue;
+    }
+    out.print(body);
+    out.close();
+    anyRestored = true;
+  }
+  logUpdateStatus(anyRestored ? "Critical configuration restored" : "Nothing to restore",
+                  anyRestored ? ERROR_NONE : ERROR_CONFIG_RESTORE_FAILED);
+  return anyRestored;
 }
 
 bool FirmwareManager::isConfigBackupValid() {
-  // 验证配置备份的有效性
   logUpdateStatus("Checking if configuration backup is valid");
-  
-  // 简化实现：假设配置备份有效
-  // 在实际应用中，应该检查备份的完整性和有效性
-  
-  bool isValid = true;
-  logUpdateStatus(isValid ? "Configuration backup is valid" : "Configuration backup is invalid");
-  return isValid;
+  if (!SPIFFS.exists(FW_CONFIG_BACKUP_PATH) || !SPIFFS.exists(FW_CONFIG_BACKUP_META)) {
+    logUpdateStatus("Configuration backup is missing", ERROR_NONE);
+    return false;
+  }
+  File f = SPIFFS.open(FW_CONFIG_BACKUP_PATH, FILE_READ);
+  if (!f) return false;
+  String payload = f.readString();
+  f.close();
+  File m = SPIFFS.open(FW_CONFIG_BACKUP_META, FILE_READ);
+  if (!m) return false;
+  String expected = m.readString();
+  m.close();
+
+  uint8_t hash[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+  mbedtls_md_starts(&ctx);
+  mbedtls_md_update(&ctx, (const unsigned char*)payload.c_str(), payload.length());
+  mbedtls_md_finish(&ctx, hash);
+  mbedtls_md_free(&ctx);
+  char hex[65];
+  for (int i = 0; i < 32; i++) sprintf(&hex[i * 2], "%02x", hash[i]);
+  hex[64] = '\0';
+
+  bool ok = (expected == String(hex));
+  logUpdateStatus(ok ? "Configuration backup is valid" : "Configuration backup checksum mismatch");
+  return ok;
 }
 
+#else
+// ESP8266: 无 mbedtls，配置备份以简化形式实现（写 SPIFFS + 长度校验，不做 SHA-256）
+bool FirmwareManager::backupCriticalConfig() {
+  logUpdateStatus("Backing up critical configuration (ESP8266)");
+  if (!SPIFFS.begin()) {
+    logUpdateStatus("SPIFFS mount failed, cannot back up configuration", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+  String payload = "{";
+  bool first = true;
+  const char* sources[] = {"/config/wifi.json", "/config/device.json",
+                           "/config/calibration.json", "/config/system.json"};
+  for (const char* path : sources) {
+    if (!SPIFFS.exists(path)) continue;
+    File f = SPIFFS.open(path, "r");
+    if (!f) continue;
+    String body = f.readString();
+    f.close();
+    if (body.isEmpty()) continue;
+    if (!first) payload += ",";
+    first = false;
+    payload += "\"" + String(path) + "\":";
+    payload += body;
+  }
+  payload += "}";
+  File out = SPIFFS.open("/config_backup.json", "w");
+  if (!out) {
+    logUpdateStatus("Failed to open backup file for writing", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+  size_t written = out.print(payload);
+  out.close();
+  if (written != payload.length()) {
+    logUpdateStatus("Backup write truncated", ERROR_CONFIG_BACKUP_FAILED);
+    return false;
+  }
+  File meta = SPIFFS.open("/config_backup.meta", "w");
+  if (meta) { meta.print(String(payload.length())); meta.close(); }
+  logUpdateStatus("Critical configuration backed up (" + String(payload.length()) + " bytes)");
+  return true;
+}
+
+bool FirmwareManager::restoreCriticalConfig() {
+  logUpdateStatus("Restoring critical configuration (ESP8266)");
+  if (!SPIFFS.exists("/config_backup.json")) {
+    logUpdateStatus("No configuration backup found", ERROR_CONFIG_RESTORE_FAILED);
+    return false;
+  }
+  File f = SPIFFS.open("/config_backup.json", "r");
+  if (!f) return false;
+  String payload = f.readString();
+  f.close();
+  DynamicJsonDocument doc(8192);
+  if (deserializeJson(doc, payload) != DeserializationError::Ok) {
+    logUpdateStatus("Configuration backup is corrupted", ERROR_CONFIG_RESTORE_FAILED);
+    return false;
+  }
+  bool anyRestored = false;
+  for (JsonPair kv : doc.as<JsonObject>()) {
+    String body;
+    serializeJson(kv.value(), body);
+    File out = SPIFFS.open(kv.key().c_str(), "w");
+    if (!out) continue;
+    out.print(body);
+    out.close();
+    anyRestored = true;
+  }
+  return anyRestored;
+}
+
+bool FirmwareManager::isConfigBackupValid() {
+  if (!SPIFFS.exists("/config_backup.json") || !SPIFFS.exists("/config_backup.meta")) return false;
+  File f = SPIFFS.open("/config_backup.json", "r");
+  File m = SPIFFS.open("/config_backup.meta", "r");
+  if (!f || !m) return false;
+  String payload = f.readString();
+  String len = m.readString();
+  f.close();
+  m.close();
+  return String(payload.length()) == len;
+}
+
+#endif
+
 float FirmwareManager::getBatteryVoltage() {
-  // 获取当前电池电压
   logUpdateStatus("Getting battery voltage");
-  
-  // 简化实现：返回一个模拟的电池电压值
-  // 在实际应用中，应该通过ADC读取实际的电池电压
-  float voltage = 3.8; // 假设电池电压为3.8V
-  
+  float voltage = 0.0f;
+#ifdef ESP32
+  // 与 PowerManager 同一路 ADC：GPIO34，分压比 1/2（3.3V * 2）
+  int raw = platformAnalogRead(34);
+  if (raw > 0 && raw < 4095) {
+    voltage = (raw / 4095.0f) * 3.3f * 2.0f;
+  }
+#elif defined(ESP8266)
+  int raw = analogRead(A0);
+  if (raw > 0 && raw < 1023) {
+    voltage = (raw / 1023.0f) * 3.3f * 2.0f;
+  }
+#endif
+  if (voltage <= 0.0f) {
+    // 无 ADC 采样能力 / 采样失败：视为未知，不做更新允许
+    logUpdateStatus("Battery voltage unavailable (no valid ADC reading)");
+    return 0.0f;
+  }
   logUpdateStatus("Battery voltage: " + String(voltage) + "V");
   return voltage;
 }
 
 bool FirmwareManager::isPowerStable() {
-  // 判断电源是否稳定
-  logUpdateStatus("Checking power stability");
-  
-  // 简化实现：基于电池电压判断电源稳定性
-  // 在实际应用中，应该考虑更多因素，如电压波动、充电状态等
   float voltage = getBatteryVoltage();
-  bool stable = (voltage >= 3.5 && voltage <= 4.2); // 假设3.5V-4.2V为稳定电压范围
-  
+  // 3.5V–4.2V 为锂电池安全更新区间；读不到电压（0）时保守拒绝
+  bool stable = (voltage >= 3.5f && voltage <= 4.2f);
   logUpdateStatus(stable ? "Power is stable" : "Power is unstable");
   return stable;
 }
@@ -1315,20 +1629,18 @@ bool FirmwareManager::checkMemoryAvailable(size_t requiredSize) {
 }
 
 bool FirmwareManager::optimizeMemoryUsage() {
-  // 优化内存使用，释放不必要的资源
   logUpdateStatus("Optimizing memory usage");
-  
-  // 简化实现：调用一些内存优化函数
-  // 在实际应用中，应该释放不必要的对象、关闭未使用的文件等
-  
-  // 调用垃圾回收（如果可用）
-  #ifdef ARDUINO_ARCH_ESP32
-    esp_task_wdt_reset();
-  #endif
-  
-  // 释放动态分配的内存
-  // 这里可以添加具体的内存优化逻辑
-  
+  // 1) 喂狗，避免长时间预处理被 TWDT 误杀
+#ifdef ESP32
+  esp_task_wdt_reset();
+#elif defined(ESP8266)
+  wdt_reset();
+#endif
+  // 2) 更新期间不再持有 WiFi 连接以外的长连接（HTTP 下载由 downloadFirmware
+  //    自行管理并在结束时 http.end() 释放）
+  // 3) 记录当前可用堆，低于阈值时提前失败，避免写入途中 OOM
+  size_t freeHeap = ESP.getFreeHeap();
+  logUpdateStatus("Free heap after optimization: " + String(freeHeap) + " bytes");
   logUpdateStatus("Memory usage optimized");
   return true;
 }

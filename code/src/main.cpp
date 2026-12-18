@@ -172,6 +172,13 @@ WeatherManager g_weatherManager;
 SensorManager g_sensorManager;
 PowerManager g_powerManager;
 MessageManager g_messageManager;
+#if ENABLE_FIRMWARE
+// FirmwareManager 原先只存在于 FirmwareModuleWrapper 私有成员里，而模块注册表
+// 默认关闭时 wrapper 不会被构造，DependencyInjection 的 getFirmwareManager()
+// 永远返回 nullptr —— /api/firmware/* 三个接口实际全部不可用。
+// 显式持有一个全局实例并注册进 DI 容器，与其它核心管理器一致。
+FirmwareManager g_firmwareManager;
+#endif
 
 /**
  * @brief 把管理器实例注册进依赖注入容器
@@ -193,6 +200,9 @@ void registerDependencyInjection() {
   di->registerInstance(&g_sensorManager, String("SensorManager"));
   di->registerInstance(&g_powerManager, String("PowerManager"));
   di->registerInstance(&g_messageManager, String("MessageManager"));
+#if ENABLE_FIRMWARE
+  di->registerInstance(&g_firmwareManager, String("FirmwareManager"));
+#endif
 
   // 单例类型：通过各自的 getInstance() 取得已有实例
   ConfigManager* cfg = ConfigManager::getInstance();
@@ -232,6 +242,9 @@ void initCoreManagers() {
   g_weatherManager.init();
   g_sensorManager.init();
   g_messageManager.init();
+#if ENABLE_FIRMWARE
+  g_firmwareManager.init();
+#endif
 
   Serial.println("核心管理器初始化完成");
 }

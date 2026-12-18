@@ -1733,7 +1733,7 @@ void WebServerManager::handleTFCardFilesApi() {
     // 原实现返回两个写死的假文件（firmware.bin 512 字节 / config.json 4 字节），
     // 注释里自己写着"模拟文件数据"。改真实列出 SPIFFS 中的文件。
     JsonDocument doc;
-    File root = SPIFFS.open("/");
+    File root = SPIFFS.open("/", "r");
     if (!root) {
         doc["status"] = "unavailable";
         doc["message"] = "文件系统不可用";
