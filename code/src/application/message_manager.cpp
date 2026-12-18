@@ -8,6 +8,7 @@
 #endif
 #include <ArduinoJson.h>
 #include "application/time_manager.h"
+#include "coresystem/event_bus.h"
 
 // 外部全局对象
 extern TimeManager timeManager;
@@ -151,7 +152,12 @@ bool MessageManager::addMessage(String sender, String content, MessageType type,
   
   // 设置数据更新标志
   dataUpdated = true;
-  
+
+  {
+    auto msgEvt = std::make_shared<MessageEventData>(newMessage.id, getUnreadMessageCount());
+    EVENT_PUBLISH(EVENT_MESSAGE_RECEIVED, msgEvt);
+  }
+
   DEBUG_PRINT("消息添加成功，ID: ");
   DEBUG_PRINTLN(newMessage.id);
   
@@ -213,6 +219,11 @@ bool MessageManager::markMessageAsRead(String id) {
   
   // 设置数据更新标志
   dataUpdated = true;
+
+  {
+    auto msgEvt = std::make_shared<MessageEventData>(id, getUnreadMessageCount());
+    EVENT_PUBLISH(EVENT_MESSAGE_READ, msgEvt);
+  }
   
   DEBUG_PRINTLN("消息标记为已读");
   

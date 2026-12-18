@@ -138,13 +138,15 @@ DisplayManager::DisplayManager() {
     }
   }, "DisplayManager");
   
-  // 天气更新事件暂时注释，等待正确的事件类型
-  // EVENT_SUBSCRIBE(EVENT_WEATHER_UPDATED, [this](EventType type, std::shared_ptr<EventData> data) {
-  //   // 移除dynamic_cast，直接使用类型转换
-  //   auto weatherData = static_cast<WeatherDataEventData*>(data.get());
-  //   cachedWeatherData = weatherData->weatherData;
-  //   this->updateDisplay();
-  // }, "DisplayManager");
+  EVENT_SUBSCRIBE(EVENT_WEATHER_UPDATED, [this](EventType type, std::shared_ptr<EventData> data) {
+    if (data) {
+      auto weatherData = static_cast<WeatherDataEventData*>(data.get());
+      if (weatherData) {
+        cachedWeatherData = weatherData->weatherData;
+        this->updateDisplay();
+      }
+    }
+  }, "DisplayManager");
   
   EVENT_SUBSCRIBE(EVENT_SENSOR_DATA_UPDATED, [this](EventType type, std::shared_ptr<EventData> data) {
     if (data) {
@@ -167,23 +169,25 @@ DisplayManager::DisplayManager() {
     }
   }, "DisplayManager");
   
-  // 消息相关事件暂时注释，等待正确的事件类型和数据结构
-  // EVENT_SUBSCRIBE(EVENT_MESSAGE_RECEIVED, [this](EventType type, std::shared_ptr<EventData> data) {
-  //   // 移除dynamic_pointer_cast，直接使用static_cast
-  //   auto messageData = static_cast<MessageEventData*>(data.get());
-  //   if (messageData) {
-  //     cachedUnreadMessageCount++;
-  //     this->updateDisplay();
-  //   }
-  // }, "DisplayManager");
+  EVENT_SUBSCRIBE(EVENT_MESSAGE_RECEIVED, [this](EventType type, std::shared_ptr<EventData> data) {
+    if (data) {
+      auto messageData = static_cast<MessageEventData*>(data.get());
+      if (messageData) {
+        // 以发布方携带的真实未读数为准（而不是本地 ++，避免多源漂移）
+        cachedUnreadMessageCount = messageData->unreadCount;
+        this->updateDisplay();
+      }
+    }
+  }, "DisplayManager");
 
-  // EVENT_SUBSCRIBE(EVENT_MESSAGE_READ, [this](EventType type, std::shared_ptr<EventData> data) {
-  //   // 移除dynamic_pointer_cast，直接使用static_cast
-  //   auto messageData = static_cast<MessageEventData*>(data.get());
-  //   if (messageData && cachedUnreadMessageCount > 0) {
-  //     cachedUnreadMessageCount--;
-  //   }
-  // }, "DisplayManager");
+  EVENT_SUBSCRIBE(EVENT_MESSAGE_READ, [this](EventType type, std::shared_ptr<EventData> data) {
+    if (data) {
+      auto messageData = static_cast<MessageEventData*>(data.get());
+      if (messageData) {
+        cachedUnreadMessageCount = messageData->unreadCount;
+      }
+    }
+  }, "DisplayManager");
 }
 
 
@@ -222,16 +226,9 @@ bool DisplayManager::init() {
   // 使用布局管理器计算布局
   layoutManager->calculateLayout(width, height, leftPanelWidth, rightPanelWidth);
   
-  // 订阅报警事件
-  EVENT_SUBSCRIBE(EVENT_ALARM_TRIGGERED, [this](EventType type, std::shared_ptr<EventData> data) {
-    if (type == EVENT_ALARM_TRIGGERED && data) {
-      auto alarmData = static_cast<AlarmEventData*>(data.get());
-      if (alarmData) {
-        this->showAlarm(alarmData->alarmType, alarmData->message);
-      }
-    }
-  }, "DisplayManager");
-  
+  // EVENT_ALARM_TRIGGERED 的订阅已在构造函数里完成（init() 原先又订阅了一次，
+  // 导致每条报警事件被处理两次：showAlarm 被调用两遍）。此处不再重复订阅。
+
   DEBUG_PRINTLN("显示管理器初始化完成");
   return true;
 }

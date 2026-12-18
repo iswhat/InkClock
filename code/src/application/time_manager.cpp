@@ -28,11 +28,9 @@ TimeManager::TimeManager() {
   calculationPrecision = 3; // 默认最高精度
   ntpBound = false;         // UDP 端口未绑定，首次发 NTP 请求时再绑定
   
-  // 订阅时间更新事件
-  EVENT_SUBSCRIBE(EVENT_TIME_UPDATED, [this](EventType type, std::shared_ptr<EventData> data) {
-    // 时间更新时，标记时间数据需要更新
-    timeUpdated = true;
-  }, "TimeManager");
+  // 注：原实现在这里订阅自己发布的 EVENT_TIME_UPDATED 并置 timeUpdated = true。
+  // 该字段在 setTime()/updateNTPTime() 里已经置位，自订阅没有任何新增效果，
+  // 反而可能在自己 publish 时递归置位；已移除。
 }
 
 TimeManager::~TimeManager() {
@@ -113,8 +111,11 @@ void TimeManager::update() {
         }
       }
       
-      // 发布时间更新事件
-      EVENT_PUBLISH(EVENT_TIME_UPDATED, nullptr);
+      // 发布时间更新事件（携带当前 TimeData，订阅方需要数据才能刷新界面）
+      {
+        auto timeEvt = std::make_shared<TimeDataEventData>(currentTime);
+        EVENT_PUBLISH(EVENT_TIME_UPDATED, timeEvt);
+      }
     }
   }
 }
@@ -327,8 +328,11 @@ void TimeManager::parseNTPTime(uint32_t unixTime) {
   currentTime.weekday = weekday;
   currentTime.isLeapYear = isLeapYear(years);
   
-  // 发布时间更新事件
-  EVENT_PUBLISH(EVENT_TIME_UPDATED, nullptr);
+  // 发布时间更新事件（携带当前 TimeData）
+  {
+    auto timeEvt = std::make_shared<TimeDataEventData>(currentTime);
+    EVENT_PUBLISH(EVENT_TIME_UPDATED, timeEvt);
+  }
 }
 
 String TimeManager::getWeekdayName(int weekday) {

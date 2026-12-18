@@ -56,6 +56,13 @@ enum EventType {
   EVENT_TIME_UPDATED,
   EVENT_TIME_SYNCED,
   EVENT_TIMER_EXPIRED,
+
+  // 天气事件
+  EVENT_WEATHER_UPDATED,
+
+  // 消息事件
+  EVENT_MESSAGE_RECEIVED,
+  EVENT_MESSAGE_READ,
   
   // 传感器事件
   EVENT_SENSOR_DATA_UPDATED,
@@ -293,6 +300,14 @@ class WeatherDataEventData : public EventData {
 public:
   WeatherData weatherData;
   WeatherDataEventData(WeatherData data) : weatherData(data) {}
+};
+
+// 消息事件数据
+class MessageEventData : public EventData {
+public:
+  String messageId;
+  int unreadCount;
+  MessageEventData(const String& id, int unread) : messageId(id), unreadCount(unread) {}
 };
 
 // 传感器更新事件数据

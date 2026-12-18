@@ -202,15 +202,10 @@ void PowerManager::update() {
   auto powerData = std::make_shared<PowerStateEventData>(batteryPercentage, isCharging, isLowPowerMode);
   EVENT_PUBLISH(EVENT_POWER_STATE_CHANGED, powerData);
   
-  // 发布电池状态更新事件
-  auto batteryData = std::make_shared<BatteryStatusEventData>(
-    batteryVoltage, 
-    batteryPercentage, 
-    batteryHealth, 
-    batteryTemperature, 
-    isCharging
-  );
-  EVENT_PUBLISH(EVENT_POWER_STATE_CHANGED, std::static_pointer_cast<EventData>(batteryData));
+  // 电池详细状态（电压/健康度/温度）不再复用 EVENT_POWER_STATE_CHANGED：
+  // 该事件的 payload 类型是 PowerStateEventData，混塞 BatteryStatusEventData
+  // 会让所有订阅者 static_cast<PowerStateEventData*> 读到错位内存（类型混淆）。
+  // 详细状态保留在 PowerManager 成员上，需要时通过 getBatteryVoltage() 等 API 取用。
   
   DEBUG_PRINT("Battery: ");
   DEBUG_PRINT(batteryVoltage);

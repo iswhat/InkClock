@@ -4,6 +4,7 @@
 
 // 包含依赖注入容器
 #include "coresystem/dependency_injection.h"
+#include "coresystem/event_bus.h"
 
 WeatherManager::WeatherManager() {
   // 初始化天气数据
@@ -121,6 +122,10 @@ bool WeatherManager::fetchWeatherData() {
         parseWeatherData(json);
         dataUpdated = true;
         lastUpdate = millis();
+        {
+          auto weatherEvt = std::make_shared<WeatherDataEventData>(currentWeather);
+          EVENT_PUBLISH(EVENT_WEATHER_UPDATED, weatherEvt);
+        }
         DEBUG_PRINTLN("使用主API获取天气数据成功");
         return true;
       }
@@ -148,6 +153,10 @@ bool WeatherManager::fetchWeatherData() {
       if (parseWeatherDataBackup(backupResponse)) {
         dataUpdated = true;
         lastUpdate = millis();
+        {
+          auto weatherEvt = std::make_shared<WeatherDataEventData>(currentWeather);
+          EVENT_PUBLISH(EVENT_WEATHER_UPDATED, weatherEvt);
+        }
         DEBUG_PRINTLN("使用备用API获取天气数据成功");
         return true;
       }
