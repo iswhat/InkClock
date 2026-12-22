@@ -25,6 +25,48 @@
 
 ---
 
+## 0. 处理进展（2026-12-22 更新）
+
+> 本报告写于 2026-12-18，之后已按 P0→P2 顺序把列出的问题逐项处理完。
+> 下方历史章节保留当时快照，**以本节为准**。
+
+### 已处理条目一览
+
+| 项 | 处理结果 | 提交 |
+|---|---|---|
+| 固件更新 22 处「假设成功」 | 全替换为真实现：`esp_ota_*` 分区/回滚、mbedtls ECDSA 验签（ESP8266 fail-closed）、`esp_task_wdt`、SPIFFS 配置备份 + SHA-256、GPIO34 ADC 电池电压 | `037f535` |
+| 事件总线订阅侧 | 修 4 处真缺陷（类型混淆、自我订阅、重复订阅、payload=nullptr），并新增 3 个事件枚举后启用订阅 | `4460e46` |
+| 配置备份 / 恢复 | 真读写真写 SPIFFS/SD（校验写入字节数），`importConfigFromJson` 真解析，`SDCardConfigStorage` 全部补真实实现 | `3252742` |
+| WiFi 密码 AES 加密 | 新增 `coresystem/security_utils`：设备唯一随机密钥 + AES-256-CBC + PKCS7 + 随机 IV，`ENC1:` 前缀；旧明文兼容 | `7d6eea9` |
+| 插件动态加载 | 按技术不可行改需求（v1.6.0：编译期 REGISTER_PLUGIN + 运行期配置）；删除 `loadPluginFromFile` / `unloadPlugin` / `scanPlugins` 死方法；插件上传/更新/删除改返回 unsupported | `cd43d0c`、`c5ee44d`、`_plugin_dead_rm` |
+| 需求文档失真项 | 主控收敛为 ESP32/ESP8266，4MB Flash/无 PSRAM，Web 服务器/SPIFFS/ECDSA P-256/IPv4/MQTT 等如实；删电子价签、二手阅读器屏需求 | `70fcd70` |
+| 农历干支 / 生肖 | `getGanZhi` 由恒返回「甲子」改为真算法（年柱/月柱五虎遁/日柱 JDN 基准 1949-10-01 甲子日）；`getAnimal` 安全取模；API 字段缺失时用本地算法补齐 | 本次 |
+| 触摸坐标 | 4 个电容触摸电极映射到 4 个固定屏幕触摸区（不再把 ADC 读值 map 成 x/y） | 本次 |
+| 电源温度 | NTC 改为 B 值公式（`1/T = 1/T0 + (1/B)ln(R/R0)`），参数 R0/BETA/串联电阻可配置 | 本次 |
+| 固件版本检查 | 新增 `FirmwareManager::checkForUpdate()`（查询 `/api/firmware/active/{model}`）+ `/api/firmware/check` 路由；版本号统一为 `INKCLOCK_FIRMWARE_VERSION` | 本次 |
+| 事件队列 | `event_bus` 内已有队列实现 | 更早 |
+| OTA 固件更新 | 见第一行 | `037f535` |
+| 在线插件获取 / 手工添加插件 | PHP 后台已完整实现（`PluginController` 15 个方法 + `plugins.html` 前端页 + `/api/plugin` 系列路由）；设备端按 v1.6.0 走「编译期注册 + 运行期配置」 | — |
+| 电子价签屏 / 二手阅读器屏 | 需求文档已删除（无驱动实现） | `70fcd70` |
+| 固件更新状态显示 | `/api/firmware/status`（status/progress/error_code）已有；`getStatus()`/`getProgress()` | `037f535` |
+| 插件安装/卸载、插件更新 | 需求改为编译期注册模型，已废除这两条 | `70fcd70` |
+
+### 仍客观未处理的（非需求范围内）
+
+| 项 | 说明 |
+|---|---|
+| `api_manager.cpp:30` `verifyCertificate = false` | 自签证书调试用，可在配置中打开；需产品决策 |
+| `camera_manager.cpp:286` 注释 | 摄像头模块未在需求范围 |
+| 性能实测（启动耗时 / 续航 / 稳定性） | 无实物硬件，无法验证 |
+| 12.48 英寸屏 / NRF52 / STM32 / RP2040 | 需求文档已删除这些条目 |
+
+### 静态审计报告交叉引用
+
+`docs/STATIC_AUDIT_REPORT.md` 的 P0（S-01~S-04）、P1（H-01~H-05）、P2（M-01~M-06）
+已全部关闭；本报告的「未落地 13 条」与静态审计的结论一致。
+
+---
+
 ## 一、需求本身的几处"失真"
 
 在评估实现之前，得先指出需求文档里有几处和现实对不上。**这些不是我改的，是文档从一开始就这么写的。**
