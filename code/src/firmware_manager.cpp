@@ -50,6 +50,8 @@ FirmwareManager::FirmwareManager() {
   statusCallback = nullptr;
   apiKey = "";
   authorized = false;
+  latestVersion = "";
+  updateAvailable = false;
   
   // 初始化分区信息
   currentPartition = getCurrentPartition();
@@ -152,6 +154,108 @@ bool FirmwareManager::startWiFiOTA(String url, const String &authKey) {
     currentStatus = FIRMWARE_STATUS_FAILED;
     return false;
   }
+}
+
+// 语义化版本比较：a > b 返回 1，a < b 返回 -1，相等 0
+static int compareVersionStr(const String& a, const String& b) {
+  int ia = 0, ib = 0;
+  int pa = 0, pb = 0;
+  while (ia < (int)a.length() || ib < (int)b.length()) {
+    pa = 0; pb = 0;
+    while (ia < (int)a.length() && a[ia] != '.') {
+      if (a[ia] >= '0' && a[ia] <= '9') pa = pa * 10 + (a[ia] - '0');
+      ia++;
+    }
+    while (ib < (int)b.length() && b[ib] != '.') {
+      if (b[ib] >= '0' && b[ib] <= '9') pb = pb * 10 + (b[ib] - '0');
+      ib++;
+    }
+    if (pa != pb) return (pa > pb) ? 1 : -1;
+    if (ia < (int)a.length()) ia++;
+    if (ib < (int)b.length()) ib++;
+  }
+  return 0;
+}
+
+String FirmwareManager::getCurrentVersion() {
+  return String(INKCLOCK_FIRMWARE_VERSION);
+}
+
+bool FirmwareManager::checkForUpdate() {
+  logUpdateStatus("Checking for firmware updates...");
+  currentStatus = FIRMWARE_STATUS_CHECKING;
+
+  String base = String(WEB_SERVER_URL);
+  base.trim();
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  if (base.isEmpty()) {
+    logUpdateStatus("No WEB_SERVER_URL configured for update check");
+    lastErrorCode = ERROR_UNKNOWN;
+    currentStatus = FIRMWARE_STATUS_IDLE;
+    return false;
+  }
+
+  // 与 WebClient::getDeviceInfo() 上报的 model 保持一致
+  String model = "Unknown";
+  #if CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_WROOM_32
+    model = "ESP32-WROOM-32";
+  #elif CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_C3_DEFAULT
+    model = "ESP32-C3-Default";
+  #elif CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_DEFAULT
+    model = "ESP32-S3-Default";
+  #elif CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_C6_DEFAULT
+    model = "ESP32-C6-Default";
+  #elif CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_C3_SUPERMINI
+    model = "ESP32-C3-Supermini";
+  #elif CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_S3_WROOM_1
+    model = "ESP32-S3-WROOM-1";
+  #endif
+
+  String url = base + "/api/firmware/active/" + model;
+
+  HTTPClient http;
+#if defined(ESP8266)
+  WiFiClient client;
+  http.begin(client, url);
+#else
+  http.begin(url);
+#endif
+  http.addHeader("Content-Type", "application/json");
+  {
+    String key = API_KEY;
+    key.trim();
+    if (key.length() > 0) http.addHeader("X-API-Key", key);
+  }
+  int code = http.GET();
+  bool ok = false;
+  if (code == 200) {
+    String payload = http.getString();
+    JsonDocument doc;
+    if (!deserializeJson(doc, payload)) {
+      // 后台响应：{"success":true,"data":{"version":"1.2.0",...}}
+      if (doc["data"].is<JsonObject>() && doc["data"].containsKey("version")) {
+        latestVersion = doc["data"]["version"].as<String>();
+      } else if (doc.containsKey("version")) {
+        latestVersion = doc["version"].as<String>();
+      }
+      if (!latestVersion.isEmpty()) {
+        updateAvailable = compareVersionStr(latestVersion, getCurrentVersion()) > 0;
+        ok = true;
+      }
+    }
+  }
+  http.end();
+
+  if (!ok) {
+    logUpdateStatus("Failed to check firmware update", ERROR_UNKNOWN);
+    lastErrorCode = ERROR_UNKNOWN;
+    currentStatus = FIRMWARE_STATUS_IDLE;
+    return false;
+  }
+  logUpdateStatus(String("Latest firmware: ") + latestVersion +
+                  (updateAvailable ? " (update available)" : " (up to date)"));
+  currentStatus = FIRMWARE_STATUS_IDLE;
+  return true;
 }
 
 bool FirmwareManager::autoDetectHardware() {

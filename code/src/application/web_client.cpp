@@ -318,7 +318,7 @@ String WebClient::getDeviceInfo() {
     doc["model"] = "Unknown";
   #endif
   
-  doc["firmware_version"] = "1.0.0";
+  doc["firmware_version"] = String(INKCLOCK_FIRMWARE_VERSION);
   
   String json;
   serializeJson(doc, json);

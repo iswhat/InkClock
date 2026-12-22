@@ -63,6 +63,14 @@ public:
   
   // 开始WiFi OTA更新
   bool startWiFiOTA(String url, const String &authKey = "");
+
+  // 检查是否有新版本固件（查询后台 /api/firmware/active/{model}）
+  bool checkForUpdate();
+
+  // 当前固件版本 / 后台最新版本 / 是否有可用更新
+  String getCurrentVersion();
+  String getLatestVersion() { return latestVersion; }
+  bool isUpdateAvailable() { return updateAvailable; }
   
   // 获取更新状态
   FirmwareUpdateStatus getStatus() { return currentStatus; }
@@ -102,6 +110,10 @@ private:
   // 授权相关
   String apiKey;
   bool authorized;
+
+  // 固件版本检查
+  String latestVersion;
+  bool updateAvailable;
   
   // 分区相关
   PartitionType currentPartition;

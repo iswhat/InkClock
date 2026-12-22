@@ -148,6 +148,7 @@ public:
   void handleFirmwareUpdate();
   void handleFirmwareStatus();
   void handleFirmwareRollback();
+  void handleFirmwareCheck();
   
 public:
   WebServerManager(int port = 8080);

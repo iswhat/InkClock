@@ -190,6 +190,7 @@ void WebServerManager::init() {
     server.on("/api/user/forgot-password", HTTP_POST, std::bind(&WebServerManager::handleForgotPassword, this));
     
     // 固件更新相关路由
+    server.on("/api/firmware/check", HTTP_GET, std::bind(&WebServerManager::handleFirmwareCheck, this));
     server.on("/api/firmware/update", HTTP_POST, std::bind(&WebServerManager::handleFirmwareUpdate, this));
     server.on("/api/firmware/status", HTTP_GET, std::bind(&WebServerManager::handleFirmwareStatus, this));
     server.on("/api/firmware/rollback", HTTP_POST, std::bind(&WebServerManager::handleFirmwareRollback, this));

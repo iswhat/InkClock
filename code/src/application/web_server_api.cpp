@@ -204,7 +204,7 @@ void WebServerManager::handleDeviceStatus() {
     }
     
     // 添加系统信息
-    doc["system"]["version"] = "1.0.0";
+    doc["system"]["version"] = String(INKCLOCK_FIRMWARE_VERSION);
     doc["system"]["platform"] = String(PLATFORM_NAME);
     
     // 添加内存使用情况
@@ -549,6 +549,33 @@ void WebServerManager::handleFirmwareUpdate() {
     } else {
         server.send(400, "application/json", "{\"success\": false, \"message\": \"Missing required parameters: url, auth_key\"}");
     }
+}
+
+// ---- handleFirmwareCheck (from web_server.cpp) ----
+void WebServerManager::handleFirmwareCheck() {
+    DEBUG_PRINTLN("处理固件检查更新请求");
+
+    if (!isAuthenticated()) {
+        server.send(401, "application/json", "{\"success\": false, \"message\": \"Unauthorized\"}");
+        return;
+    }
+
+    auto firmwareManager = DependencyInjectionContainer::getInstance()->getFirmwareManager();
+    if (!firmwareManager) {
+        server.send(500, "application/json", "{\"success\": false, \"message\": \"Firmware manager not available\"}");
+        return;
+    }
+
+    bool ok = firmwareManager->checkForUpdate();
+
+    JsonDocument doc;
+    doc["success"] = ok;
+    doc["current_version"] = firmwareManager->getCurrentVersion();
+    doc["latest_version"] = firmwareManager->getLatestVersion();
+    doc["update_available"] = firmwareManager->isUpdateAvailable();
+    String out;
+    serializeJson(doc, out);
+    server.send(ok ? 200 : 502, "application/json", out);
 }
 
 // ---- handleFirmwareStatus (from web_server.cpp) ----
@@ -1072,29 +1099,12 @@ void WebServerManager::handlePluginDeleteApi() {
         return;
     }
 
-    // 同 handlePluginEnableApi：原先返回 success 但没调用任何删除逻辑。
+    // 插件为编译期注册（REGISTER_PLUGIN），固件里不存在可删除的插件实体；
+    // 原实现调用 unregisterPlugin() 只是把注册表里的名字抹掉，重启即恢复，属误导。
+    // 与 handleDeletePlugin 保持一致：明确返回 unsupported。
     JsonDocument doc;
-    PluginManager* pm = nullptr;
-    auto* container = DependencyInjectionContainer::getInstance();
-    if (container != nullptr) {
-        pm = container->getPluginManager();
-    }
-
-    String pluginId = server.arg("plugin_id");
-
-    if (pm == nullptr) {
-        doc["status"] = "unavailable";
-        doc["message"] = "插件管理器不可用";
-    } else if (pluginId.length() == 0) {
-        doc["status"] = "error";
-        doc["message"] = "缺少 plugin_id 参数";
-    } else if (pm->unregisterPlugin(std::string(pluginId.c_str()))) {
-        doc["status"] = "success";
-        doc["message"] = "插件删除成功";
-    } else {
-        doc["status"] = "error";
-        doc["message"] = "插件删除失败（插件不存在）";
-    }
+    doc["status"] = "unsupported";
+    doc["message"] = "插件为编译期注册，运行期不支持删除";
 
     String jsonResponse;
     serializeJson(doc, jsonResponse);

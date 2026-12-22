@@ -74,6 +74,9 @@ static const char* const STOCK_CODES[] = {"600000", "600519", "000858", "000001"
 #define WEATHER_API_KEY_BACKUP ""
 #define WEATHER_UPDATE_INTERVAL 3600000 // 1小时更新一次天气数据
 
+// Firmware identity
+#define INKCLOCK_FIRMWARE_VERSION "1.0.0"
+
 // Web client constants
 #define WEB_SERVER_URL ""
 #define WEB_SERVER_URL_BACKUP ""
