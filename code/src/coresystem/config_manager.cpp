@@ -6,6 +6,8 @@
 // 包含SPIFFS头文件（根据平台选择）
 #if defined(ESP32)
 #include "arduino_compat_fs.h"
+#include "config.h"
+#include <SD.h>
 #elif defined(ESP8266)
 #include <FS.h>
 #endif
@@ -720,21 +722,127 @@ bool ConfigManager::resetConfig(ConfigLevel level) {
     return success;
 }
 
-// 备份配置
+// 备份配置：把 exportConfigToJson() 的结果真正写入文件
 bool ConfigManager::backupConfig(const String& backupPath) {
-    // 这里可以添加配置备份逻辑
-    // 注意：在Arduino环境中，需要使用SD库或SPIFFS库来操作文件
     String configJson = exportConfigToJson();
-    Serial.printf("[CONFIG] Backup config to %s: %s\n", backupPath.c_str(), configJson.c_str());
-    return true;
+
+    // 校验导出结果是合法 JSON，避免"备份成功但内容坏了"
+    JsonDocument probe;
+    if (deserializeJson(probe, configJson) != DeserializationError::Ok) {
+        Serial.println("[CONFIG] Backup aborted: exported JSON is invalid");
+        return false;
+    }
+
+    // 挂载取决于目标路径：/sd/ 或 /sdcard/ 前缀走 TF 卡，其余走 SPIFFS
+    bool useSD = backupPath.startsWith("/sd/") || backupPath.startsWith("/sdcard/");
+    String path = backupPath;
+    if (useSD) {
+#if defined(ESP32)
+        // 去掉 /sd 前缀后交给 SD 文件系统
+        int idx = backupPath.indexOf('/');
+        idx = backupPath.indexOf('/', idx + 1);
+        path = backupPath.substring(idx);
+        if (!SD.begin(SD_CS)) {
+            Serial.println("[CONFIG] Backup failed: SD mount failed");
+            return false;
+        }
+#else
+        Serial.println("[CONFIG] Backup failed: SD not supported on this platform");
+        return false;
+#endif
+    } else {
+#if defined(ESP32)
+        if (!SPIFFS.begin(false)) {
+#elif defined(ESP8266)
+        if (!SPIFFS.begin()) {
+#else
+        if (false) {
+#endif
+            Serial.println("[CONFIG] Backup failed: SPIFFS mount failed");
+            return false;
+        }
+        File f = SPIFFS.open(path, "w");
+        if (!f) {
+            Serial.println("[CONFIG] Backup failed: cannot open " + path);
+            return false;
+        }
+        size_t written = f.print(configJson);
+        f.close();
+        if (written != configJson.length()) {
+            Serial.println("[CONFIG] Backup failed: short write");
+            return false;
+        }
+        Serial.printf("[CONFIG] Backup written to SPIFFS %s (%u bytes)\n",
+                      path.c_str(), (unsigned)written);
+        return true;
+    }
+
+#if defined(ESP32)
+    File f = SD.open(path, FILE_WRITE);
+    if (!f) {
+        Serial.println("[CONFIG] Backup failed: cannot open " + path);
+        return false;
+    }
+    size_t written = f.print(configJson);
+    f.close();
+    Serial.printf("[CONFIG] Backup written to SD %s (%u bytes)\n",
+                  path.c_str(), (unsigned)written);
+    return written == configJson.length();
+#else
+    return false;
+#endif
 }
 
-// 恢复配置
+// 恢复配置：读取备份文件并导入
 bool ConfigManager::restoreConfig(const String& backupPath) {
-    // 这里可以添加配置恢复逻辑
-    // 注意：在Arduino环境中，需要使用SD库或SPIFFS库来操作文件
-    Serial.printf("[CONFIG] Restore config from %s\n", backupPath.c_str());
-    return true;
+    String json;
+    bool useSD = backupPath.startsWith("/sd/") || backupPath.startsWith("/sdcard/");
+
+    if (useSD) {
+#if defined(ESP32)
+        int idx = backupPath.indexOf('/');
+        idx = backupPath.indexOf('/', idx + 1);
+        String path = backupPath.substring(idx);
+        if (!SD.begin(SD_CS)) {
+            Serial.println("[CONFIG] Restore failed: SD mount failed");
+            return false;
+        }
+        File f = SD.open(path, FILE_READ);
+        if (!f) {
+            Serial.println("[CONFIG] Restore failed: cannot open " + path);
+            return false;
+        }
+        json = f.readString();
+        f.close();
+#else
+        Serial.println("[CONFIG] Restore failed: SD not supported on this platform");
+        return false;
+#endif
+    } else {
+#if defined(ESP32)
+        if (!SPIFFS.begin(false)) {
+#elif defined(ESP8266)
+        if (!SPIFFS.begin()) {
+#else
+        if (false) {
+#endif
+            Serial.println("[CONFIG] Restore failed: SPIFFS mount failed");
+            return false;
+        }
+        File f = SPIFFS.open(backupPath, "r");
+        if (!f) {
+            Serial.println("[CONFIG] Restore failed: cannot open " + backupPath);
+            return false;
+        }
+        json = f.readString();
+        f.close();
+    }
+
+    if (json.isEmpty()) {
+        Serial.println("[CONFIG] Restore failed: backup file is empty");
+        return false;
+    }
+    return importConfigFromJson(json);
 }
 
 // 验证所有配置
@@ -792,10 +900,72 @@ String ConfigManager::exportConfigToJson() const {
 
 // 从JSON导入配置
 bool ConfigManager::importConfigFromJson(const String& json) {
-    // 这里可以添加JSON解析逻辑
-    // 注意：在Arduino环境中，建议使用ArduinoJson库
-    Serial.printf("[CONFIG] Import config from JSON: %s\n", json.c_str());
-    return true;
+    // 兼容两种格式：
+    //  1) exportConfigToJson() 产出的 {"key":{"value":"v","level":2,...}, ...}
+    //  2) 扁平 {"key":"value", ...}
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, json);
+    if (err != DeserializationError::Ok) {
+        Serial.printf("[CONFIG] Import failed: invalid JSON (%s)\n", err.c_str());
+        return false;
+    }
+    if (!doc.is<JsonObject>()) {
+        Serial.println("[CONFIG] Import failed: JSON root is not an object");
+        return false;
+    }
+
+    if (configMutex) {
+        xSemaphoreTake(configMutex, portMAX_DELAY);
+    }
+
+    int applied = 0;
+    int skipped = 0;
+    for (JsonPair kv : doc.as<JsonObject>()) {
+        const String key = kv.key().c_str();
+        auto it = configItems.find(key);
+        if (it == configItems.end()) {
+            // 备份里可能有本机不认识的项（跨版本/跨硬件配置），跳过但不失败
+            skipped++;
+            continue;
+        }
+        String value;
+        JsonVariant v = kv.value();
+        if (v.is<JsonObject>() && v["value"].is<const char*>()) {
+            value = v["value"].as<String>();
+        } else if (v.is<const char*>()) {
+            value = v.as<String>();
+        } else if (v.is<int>()) {
+            value = String(v.as<int>());
+        } else if (v.is<bool>()) {
+            value = v.as<bool>() ? "true" : "false";
+        } else if (v.is<float>()) {
+            value = String(v.as<float>());
+        } else {
+            skipped++;
+            continue;
+        }
+        auto configItem = it->second;
+        if (!configItem->isEditable()) {
+            skipped++;
+            continue;
+        }
+        if (!configItem->setValue(value)) {
+            skipped++;
+            continue;
+        }
+        // 持久化级别同样落盘
+        if (configItem->getLevel() == CONFIG_LEVEL_PERSISTENT && activeStorage) {
+            activeStorage->save(key, value);
+        }
+        applied++;
+    }
+
+    if (configMutex) {
+        xSemaphoreGive(configMutex);
+    }
+
+    Serial.printf("[CONFIG] Imported %d items (skipped %d)\n", applied, skipped);
+    return applied > 0;
 }
 
 // SPIFFSConfigStorage 构造函数
@@ -952,19 +1122,53 @@ bool SPIFFSConfigStorage::remove(const String& key) {
 }
 
 bool SPIFFSConfigStorage::clear() {
-    // 这里可以添加SPIFFS清空逻辑
-    Serial.println("[CONFIG] Clear SPIFFS storage");
-    return false;
+    #if defined(ESP32)
+    if (!SPIFFS.begin(false)) {
+    #elif defined(ESP8266)
+    if (!SPIFFS.begin()) {
+    #endif
+        Serial.println("[CONFIG] SPIFFS not mounted");
+        return false;
+    }
+    if (!SPIFFS.exists(configFileName)) {
+        return true;   // 没有配置文件 = 已经是空状态
+    }
+    if (!SPIFFS.remove(configFileName)) {
+        Serial.println("[CONFIG] Failed to remove config file");
+        return false;
+    }
+    Serial.println("[CONFIG] SPIFFS config cleared");
+    return true;
 }
 
 bool SPIFFSConfigStorage::exists(const String& key) {
-    // 这里可以添加SPIFFS存在性检查逻辑
-    return false;
+    String value;
+    return load(key, value);
 }
 
 std::vector<String> SPIFFSConfigStorage::listKeys() {
-    // 这里可以添加SPIFFS键列表逻辑
-    return std::vector<String>();
+    std::vector<String> keys;
+    #if defined(ESP32)
+    if (!SPIFFS.begin(false)) {
+    #elif defined(ESP8266)
+    if (!SPIFFS.begin()) {
+    #endif
+        return keys;
+    }
+    File configFile = SPIFFS.open(configFileName, "r");
+    if (!configFile) {
+        return keys;
+    }
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, configFile);
+    configFile.close();
+    if (error || !doc.is<JsonObject>()) {
+        return keys;
+    }
+    for (JsonPair kv : doc.as<JsonObject>()) {
+        keys.push_back(String(kv.key().c_str()));
+    }
+    return keys;
 }
 
 ConfigStorageType SPIFFSConfigStorage::getType() {
@@ -975,46 +1179,117 @@ ConfigStorageType SPIFFSConfigStorage::getType() {
 SDCardConfigStorage::SDCardConfigStorage(const String& fileName) : configFileName(fileName) {
 }
 
-// SDCardConfigStorage 方法实现
-bool SDCardConfigStorage::init() {
-    // 这里可以添加SD卡初始化逻辑
-    // 注意：在Arduino环境中，需要使用SD库
-    Serial.println("[CONFIG] SD card storage initialized");
+// SD 卡配置文件读写。与 SPIFFS 后端同构（整文件一个 JSON），
+// 路径以 / 开头时由 SD 文件系统解析。
+#if defined(ESP32)
+static bool sdMountConfigStorage(const String& cfgName) {
+    // 该类不持有挂载状态，依赖全局 SD 已由 TFCardManager / 主流程挂载；
+    // 若尚未挂载则尝试用 SD_CS 挂载一次。
+    if (!SD.begin(SD_CS)) {
+        Serial.printf("[CONFIG] SD card mount failed for %s\n", cfgName.c_str());
+        return false;
+    }
     return true;
+}
+#endif
+
+bool SDCardConfigStorage::init() {
+#if defined(ESP32)
+    return sdMountConfigStorage(configFileName);
+#else
+    Serial.println("[CONFIG] SD card storage not supported on this platform");
+    return false;
+#endif
 }
 
 bool SDCardConfigStorage::load(const String& key, String& value) {
-    // 这里可以添加SD卡加载逻辑
-    Serial.printf("[CONFIG] Load from SD card: %s\n", key.c_str());
+#if defined(ESP32)
+    if (!sdMountConfigStorage(configFileName)) return false;
+    File f = SD.open(configFileName, FILE_READ);
+    if (!f) return false;
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, f);
+    f.close();
+    if (error) return false;
+    if (!doc.containsKey(key)) return false;
+    value = doc[key].as<String>();
+    return true;
+#else
     return false;
+#endif
 }
 
 bool SDCardConfigStorage::save(const String& key, const String& value) {
-    // 这里可以添加SD卡保存逻辑
-    Serial.printf("[CONFIG] Save to SD card: %s = %s\n", key.c_str(), value.c_str());
+#if defined(ESP32)
+    if (!sdMountConfigStorage(configFileName)) return false;
+    JsonDocument doc;
+    File f = SD.open(configFileName, FILE_READ);
+    if (f) {
+        deserializeJson(doc, f);
+        f.close();
+    }
+    doc[key] = value;
+    f = SD.open(configFileName, FILE_WRITE);
+    if (!f) return false;
+    size_t bytesWritten = serializeJson(doc, f);
+    f.close();
+    return bytesWritten > 0;
+#else
     return false;
+#endif
 }
 
 bool SDCardConfigStorage::remove(const String& key) {
-    // 这里可以添加SD卡删除逻辑
-    Serial.printf("[CONFIG] Remove from SD card: %s\n", key.c_str());
+#if defined(ESP32)
+    if (!sdMountConfigStorage(configFileName)) return false;
+    JsonDocument doc;
+    File f = SD.open(configFileName, FILE_READ);
+    if (!f) return false;
+    DeserializationError error = deserializeJson(doc, f);
+    f.close();
+    if (error) return false;
+    if (!doc.containsKey(key)) return false;
+    doc.remove(key);
+    f = SD.open(configFileName, FILE_WRITE);
+    if (!f) return false;
+    size_t bytesWritten = serializeJson(doc, f);
+    f.close();
+    return bytesWritten > 0;
+#else
     return false;
+#endif
 }
 
 bool SDCardConfigStorage::clear() {
-    // 这里可以添加SD卡清空逻辑
-    Serial.println("[CONFIG] Clear SD card storage");
+#if defined(ESP32)
+    if (!sdMountConfigStorage(configFileName)) return false;
+    if (!SD.exists(configFileName)) return true;
+    return SD.remove(configFileName);
+#else
     return false;
+#endif
 }
 
 bool SDCardConfigStorage::exists(const String& key) {
-    // 这里可以添加SD卡存在性检查逻辑
-    return false;
+    String value;
+    return load(key, value);
 }
 
 std::vector<String> SDCardConfigStorage::listKeys() {
-    // 这里可以添加SD卡键列表逻辑
-    return std::vector<String>();
+    std::vector<String> keys;
+#if defined(ESP32)
+    if (!sdMountConfigStorage(configFileName)) return keys;
+    File f = SD.open(configFileName, FILE_READ);
+    if (!f) return keys;
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, f);
+    f.close();
+    if (error || !doc.is<JsonObject>()) return keys;
+    for (JsonPair kv : doc.as<JsonObject>()) {
+        keys.push_back(String(kv.key().c_str()));
+    }
+#endif
+    return keys;
 }
 
 ConfigStorageType SDCardConfigStorage::getType() {
