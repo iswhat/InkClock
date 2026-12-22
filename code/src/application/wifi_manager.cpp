@@ -1,4 +1,5 @@
 #include "wifi_manager.h"
+#include "coresystem/security_utils.h"
 #if PLATFORM_ESP32
 #include <Preferences.h>
 Preferences preferences;
@@ -340,7 +341,11 @@ void WiFiManager::loadConfiguredWiFi() {
   #if defined(ESP32)
   preferences.begin("wifi", true);
   configuredSSID = preferences.getString("ssid", "");
-  configuredPassword = preferences.getString("password", "");
+  {
+    // 存储里是 "ENC1:<base64>"；旧明文配置（无前缀）由 decryptString 原样返回
+    String storedPassword = preferences.getString("password", "");
+    configuredPassword = storedPassword.isEmpty() ? String() : security::decryptString(storedPassword);
+  }
   preferences.end();
   #else
   if (SPIFFS.begin()) {
@@ -351,8 +356,9 @@ void WiFiManager::loadConfiguredWiFi() {
       int separator = content.indexOf('\n');
       if (separator > 0) {
         configuredSSID = content.substring(0, separator);
-        configuredPassword = content.substring(separator + 1);
-        configuredPassword.trim();
+        String storedPassword = content.substring(separator + 1);
+        storedPassword.trim();
+        configuredPassword = storedPassword.isEmpty() ? String() : security::decryptString(storedPassword);
       }
     }
     SPIFFS.end();
@@ -371,17 +377,24 @@ void WiFiManager::saveConfiguredWiFi(String ssid, String password) {
   DEBUG_PRINT("保存WiFi配置: ");
   DEBUG_PRINTLN(ssid);
   
+  // 敏感信息落盘前 AES-256-CBC 加密（"ENC1:" 前缀），密钥为设备唯一随机密钥
+  String storedPassword = password.isEmpty() ? String() : security::encryptString(password);
+  if (!password.isEmpty() && storedPassword.isEmpty()) {
+    DEBUG_PRINTLN("警告: WiFi 密码加密失败，拒绝以明文保存");
+    return;
+  }
+
   #if defined(ESP32)
   preferences.begin("wifi", false);
   preferences.putString("ssid", ssid);
-  preferences.putString("password", password);
+  preferences.putString("password", storedPassword);
   preferences.end();
   #else
   if (SPIFFS.begin()) {
     File file = SPIFFS.open("/wifi_config.txt", "w");
     if (file) {
       file.println(ssid);
-      file.println(password);
+      file.println(storedPassword);
       file.close();
     }
     SPIFFS.end();
