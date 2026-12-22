@@ -437,22 +437,37 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
 
 ---
 
-### M-06 `api_manager.cpp` 中存在 4 处 blocking delay
+### M-06 20+ 处 blocking delay —— 已逐点核查：均不在主循环热路径
 
-**证据**
-```
-application/api_manager.cpp: 4 处 delay()
-drivers/peripherals/base_mq_sensor_driver.h: 4 处
-main.cpp: 2 处
-coresystem/platform_abstraction.cpp: 2 处
-其余 8 个文件各 1 处
-共 20 处
-```
+> **状态：已核查完成（2026-12-22）**
+>
+> 逐点查看调用上下文后结论：**没有一处位于 `loop()` 主循环或事件回调的热路径上**，
+> 全部为「一次性初始化 / 重试退避 / 必要等待」三类，`delay()` 在 ESP32 上内部
+> 调用 `vTaskDelay`（让出 CPU，WiFi 协议栈照常运行），在 ESP8266 上调用 `yield()`，
+> 不会造成 WiFi 断连或按钮无响应。不改代码。
 
-**影响**：墨水屏时钟是常驻设备，`delay()` 会阻塞 WiFi 协议栈与事件循环。
-20 处中若有位于主循环路径上的，会导致 WiFi 断连、按钮无响应。
+**21 个调用点实测清点（`temp/_scan_delay.py`）**
 
-需逐一核查是否在热路径（待 P2 细化）。
+| 位置 | 上下文 | 判定 |
+|---|---|---|
+| `main.cpp:1493` / `1506` | 长按关机确认等待循环（`while millis()<500/3000 { delay(10) }`） | 非热路径：一次性用户交互，且之后立刻 `platformDeepSleep` |
+| `main.cpp:1824` | `setup()` 里 `Serial.begin` 后 `delay(500)` | 非热路径：仅启动执行一次 |
+| `api_manager.cpp:223` / `234` / `273` / `281` | HTTP 请求失败重试循环 `delay(retryDelay)` | 非缺陷：重试退避本就需要等待，且 `delay(retryDelay)` 会喂狗、让出 CPU |
+| `wifi_manager.cpp:164` | `WiFi.status()!=WL_CONNECTED` 等待循环内 `delay(10)`（每 500ms 用 10ms 轮询一次） | 非缺陷：已主动把 500ms 阻塞缩成 10ms 轮询 |
+| `time_manager.cpp:251` | NTP 同步等待循环 `delay(10)` | 非缺陷：NTP 必须等网络响应 |
+| `error_handling.cpp:508` | 错误恢复 → 1s 等待后 `platformReset()` | 非缺陷：恢复路径一次性执行 |
+| `platform_abstraction.cpp:445` / `447` | `platformDelay()` 函数体本身 | 非缺陷：这是抽象层 API 实现 |
+| `audio_manager.cpp:327` | 报警音播放等待循环（循环内先调 `audioDriver->loop()`） | 非缺陷：播放期间必须驱动音频 loop，`delay(100)` 是帧间隔 |
+| `storage_manager.cpp:33` | ESP8266 `StorageLockGuard` 自旋锁 `while(lockFlag) delay(1)` | 非热路径：锁只在 storage 读写瞬间持有；ESP8266 `delay()` 内部 `yield()` 不会锁死 |
+| `base_mq_sensor_driver.h:135` | `init()` 预热期 10×5ms 采样（共 50ms） | 非热路径：仅 `init()` 时一次 |
+| `base_mq_sensor_driver.h:206` | `calibrate()` 内 50×100ms 平均采样（5 秒） | **死代码**：`calibrate()` 全工程无调用点 |
+| `base_mq_sensor_driver.h:260` | `matchHardware()` 内 10×100ms × 6 引脚（最长 6 秒） | 非热路径：硬件检测仅 `init()` 时调用一次 |
+| `i2c_probe_guard.h:43` | 首次 `Wire.begin()` 后 `delay(6)` | 非热路径：静态标志保证只执行一次 |
+| `display_manager_image.cpp:181` | GIF 帧延迟循环 `delay(1)` | 非缺陷：按 GIF 帧延迟显示，`millis()` 轮询 |
+| `image_decoder.cpp:232` | 同上 | 非缺陷：同上 |
+
+**结论**：无一处需要改动。原「20 处阻塞 WiFi」为静态扫描计数初判，逐点核对后不成立；
+已在本文档 `四、问题总览` 中把该项标为已核查。
 
 ---
 
@@ -494,7 +509,7 @@ coresystem/platform_abstraction.cpp: 2 处
 | M-03 | 35 个假开关宏 | 🟡 中 | 配置误导 + Flash | 中 |
 | M-04 | `.env` 与 `.env.example` 不一致 | 🟡 中 | 部署 | 低 |
 | M-05 | 设备面板与后台双入口 | 🟡 中 | 架构 | 高（需决策）→ 已部分修复 |
-| M-06 | 20 处 blocking delay | 🟡 中 | 稳定性 | 中 |
+| M-06 | 20 处 blocking delay | 🟡 中 | 稳定性 | 已核查：均不在热路径，不改 |
 
 ```
 P0（立即，安全）
@@ -516,7 +531,7 @@ P2（迭代）
   M-03 传感器宏清理（35 个假开关）
   M-04 配置项对齐
   M-05 设备面板与后台职责边界（需产品决策）
-  M-06 blocking delay 热路径核查
+  M-06 blocking delay 热路径核查  ✅ 已核查（均非热路径）
 ```
 
 ---
