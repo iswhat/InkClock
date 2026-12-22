@@ -1,4 +1,5 @@
 #include "power_manager.h"
+#include <math.h>
 #include "../coresystem/platform_abstraction.h"
 #include "../coresystem/core_system.h"
 #include "../coresystem/event_bus.h"
@@ -460,27 +461,36 @@ bool PowerManager::readChargingStatus() {
 }
 
 float PowerManager::readBatteryTemperature() {
-  // 尝试读取电池温度传感器
+  // 尝试读取电池温度传感器（NTC + 上拉/下拉电阻分压）
   int tempSensorPin = CONFIG_GET_INT("pins.battery_temp", -1);
-  if (tempSensorPin != -1) {
-    // 读取温度传感器值
-    int adcValue = platformAnalogRead(tempSensorPin);
-    
-    // 假设使用NTC热敏电阻，需要根据实际电路进行校准
-    // 这里使用简化的计算
-    float voltage = (adcValue / 4095.0) * 3.3;
-    float resistance = (3.3 - voltage) * 10000 / voltage; // 假设串联10k电阻
-    
-    // 简化的温度计算（实际应用中需要更复杂的公式）
-    float temperature = 25.0 + (resistance - 10000) / 38.5;
-    
-    // 确保温度在合理范围内
-    if (temperature > -20 && temperature < 80) {
-      return temperature;
-    }
+  if (tempSensorPin == -1) {
+    return 25.0;  // 未配置温度传感器
   }
-  
-  // 如果没有温度传感器或读取失败，返回默认值
+
+  int adcValue = platformAnalogRead(tempSensorPin);
+  if (adcValue <= 0 || adcValue >= 4095) {
+    return 25.0;  // 分压端点：传感器开路/短路，读数不可信
+  }
+
+  // 电路参数（可经配置覆盖）：ADC 参考、NTC 标称阻值、B 值、串联电阻、标称温度
+  const float VREF = 3.3f;
+  const float R0 = CONFIG_GET_FLOAT("battery.ntc_r0", 10000.0);      // 25℃ 标称阻值
+  const float BETA = CONFIG_GET_FLOAT("battery.ntc_beta", 3950.0);   // B 值（25/85）
+  const float T0 = 298.15f;                                          // 25℃ 开尔文
+  const float RSERIES = CONFIG_GET_FLOAT("battery.ntc_series_r", 10000.0);
+
+  float voltage = (adcValue / 4095.0f) * VREF;
+  // 分压：V = VREF * R_ntc / (R_serie + R_ntc) -> R_ntc = R_serie * V / (VREF - V)
+  float resistance = RSERIES * voltage / (VREF - voltage);
+
+  // B 值公式：1/T = 1/T0 + (1/B) * ln(R/R0)
+  float tempK = 1.0f / (1.0f / T0 + (1.0f / BETA) * logf(resistance / R0));
+  float temperature = tempK - 273.15f;
+
+  // 合理范围之外视为传感器异常
+  if (temperature > -40.0f && temperature < 125.0f) {
+    return temperature;
+  }
   return 25.0;
 }
 

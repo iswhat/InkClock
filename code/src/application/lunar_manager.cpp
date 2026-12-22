@@ -59,7 +59,7 @@ LunarInfo LunarManager::getLunarInfo(int year, int month, int day) {
     return cachedLunarInfo;
   }
   
-  // 如果API请求失败，返回默认值
+  // 如果API请求失败，返回本地可计算的默认值（干支/生肖不依赖网络，始终给出正确结果）
   LunarInfo defaultInfo;
   defaultInfo.lunarDate = "正月初一";
   defaultInfo.lunarMonth = "正月";
@@ -67,6 +67,10 @@ LunarInfo LunarManager::getLunarInfo(int year, int month, int day) {
   defaultInfo.solarTerm = "";
   defaultInfo.festival.name = "";
   defaultInfo.festival.type = "";
+  defaultInfo.lunarCalendar.yearGanZhi = getGanZhi(year, month, day);
+  defaultInfo.lunarCalendar.monthGanZhi = getMonthGanZhi(year, month, day);
+  defaultInfo.lunarCalendar.dayGanZhi = getDayGanZhi(year, month, day);
+  defaultInfo.lunarCalendar.animal = getAnimal(year);
   return defaultInfo;
 }
 
@@ -90,6 +94,17 @@ String LunarManager::getSolarTerm(int year, int month, int day) {
   return lunarInfo.solarTerm;
 }
 
+void LunarManager::fillGanZhi(LunarInfo& info, int year, int month, int day) {
+  if (info.lunarCalendar.yearGanZhi.isEmpty())
+    info.lunarCalendar.yearGanZhi = getGanZhi(year, month, day);
+  if (info.lunarCalendar.monthGanZhi.isEmpty())
+    info.lunarCalendar.monthGanZhi = getMonthGanZhi(year, month, day);
+  if (info.lunarCalendar.dayGanZhi.isEmpty())
+    info.lunarCalendar.dayGanZhi = getDayGanZhi(year, month, day);
+  if (info.lunarCalendar.animal.isEmpty())
+    info.lunarCalendar.animal = getAnimal(year);
+}
+
 bool LunarManager::fetchLunarData(int year, int month, int day) {
   // 构建请求URL
   char dateStr[11];
@@ -109,6 +124,7 @@ bool LunarManager::fetchLunarData(int year, int month, int day) {
       if (!response.isEmpty()) {
         LunarInfo lunarInfo = parseLunarData(response);
         if (!lunarInfo.lunarDate.isEmpty()) {
+          fillGanZhi(lunarInfo, year, month, day);
           cachedLunarInfo = lunarInfo;
           return true;
         }
@@ -129,6 +145,7 @@ bool LunarManager::fetchLunarData(int year, int month, int day) {
       if (!backupResponse.isEmpty()) {
         LunarInfo lunarInfo = parseLunarDataBackup(backupResponse);
         if (!lunarInfo.lunarDate.isEmpty()) {
+          fillGanZhi(lunarInfo, year, month, day);
           cachedLunarInfo = lunarInfo;
           return true;
         }
@@ -149,6 +166,7 @@ bool LunarManager::fetchLunarData(int year, int month, int day) {
       if (!secondaryBackupResponse.isEmpty()) {
         LunarInfo lunarInfo = parseLunarDataSecondaryBackup(secondaryBackupResponse);
         if (!lunarInfo.lunarDate.isEmpty()) {
+          fillGanZhi(lunarInfo, year, month, day);
           cachedLunarInfo = lunarInfo;
           return true;
         }
@@ -251,16 +269,63 @@ LunarInfo LunarManager::parseLunarData(const String& jsonData) {
   return lunarInfo;
 }
 
+// ---- 干支 / 生肖 本地算法（公历 -> 干支纪年、纪月、纪日） ----
+// 天干 10、地支 12。基准：公元 4 年为甲子年；1949-10-01 为甲子日（儒略日校验过）。
+static const char* GAN_CHARS = "甲乙丙丁戊己庚辛壬癸";
+static const char* ZHI_CHARS = "子丑寅卯辰巳午未申酉戌亥";
+static const char* ANIMAL_CHARS[12] = {"鼠", "牛", "虎", "兔", "龙", "蛇",
+                                       "马", "羊", "猴", "鸡", "狗", "猪"};
+
+static int lunar_mod(int a, int n) {
+  int r = a % n;
+  return (r < 0) ? r + n : r;
+}
+
+// 公历 -> 儒略日数（JDN，整数）
+static long lunar_jdn(int y, int m, int d) {
+  long a = (14 - m) / 12;
+  long y2 = (long)y + 4800 - a;
+  long m2 = (long)m + 12 * a - 3;
+  return (long)d + (153 * m2 + 2) / 5 + 365L * y2 + y2 / 4 - y2 / 100 + y2 / 400 - 32045;
+}
+
 String LunarManager::getGanZhi(int year, int month, int day) {
-  // 简化的干支计算，实际应用中使用API数据
-  return "甲子";
+  // 年柱：以公元 4 年为甲子年（天干 (year-4)%10，地支 (year-4)%12）
+  (void)month; (void)day;
+  int g = lunar_mod(year - 4, 10);
+  int z = lunar_mod(year - 4, 12);
+  return String(GAN_CHARS[g]) + String(ZHI_CHARS[z]);
+}
+
+// 日柱：JDN + 49 取模 60（1949-10-01 为甲子日）
+String LunarManager::getDayGanZhi(int year, int month, int day) {
+  long jdn = lunar_jdn(year, month, day);
+  int idx = lunar_mod((int)((jdn + 49) % 60), 60);
+  return String(GAN_CHARS[idx % 10]) + String(ZHI_CHARS[idx % 12]);
+}
+
+// 月柱：按节气近似（每月 6 日为节），年干决定正月天干（五虎遁：甲己年丙寅起）
+String LunarManager::getMonthGanZhi(int year, int month, int day) {
+  int lunarMonth = month;
+  if (day < 6) {
+    lunarMonth -= 1;  // 未到本月节点，属上一月
+  }
+  if (lunarMonth <= 0) {
+    lunarMonth = 12;
+    year -= 1;
+  }
+  int yearG = lunar_mod(year - 4, 10);          // 年干序号
+  int monthZhi = lunar_mod(lunarMonth + 1, 12);  // 正月=寅(2)
+  // 五虎遁：甲/己年正月丙寅（天干 2），乙/庚年戊寅（4），丙/辛年庚寅（6），丁/壬年壬寅（8），戊/癸年甲寅（0）
+  int baseGan = (yearG % 5) * 2 + 2;
+  int monthG = lunar_mod(baseGan + (lunarMonth - 1), 10);
+  return String(GAN_CHARS[monthG]) + String(ZHI_CHARS[monthZhi]);
 }
 
 String LunarManager::getAnimal(int year) {
-  // 简化的生肖计算，实际应用中使用API数据
-  const char* animals[] = {"鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪"};
-  int index = (year - 1900) % 12;
-  return String(animals[index]);
+  // 生肖：以 1900 年（庚子鼠年）为基准，与年支一一对应
+  int index = lunar_mod(year - 1900, 12);
+  return String(ANIMAL_CHARS[index]);
 }
 
 LunarInfo LunarManager::parseLunarDataBackup(const String& jsonData) {

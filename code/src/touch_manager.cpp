@@ -60,23 +60,29 @@ void TouchManager::update() {
     TouchPoint rawPoint;
     rawPoint.pressed = false;
     
-    // 读取触摸引脚状态
-    int touchValue0 = touchRead(T0);
-    int touchValue1 = touchRead(T1);
-    int touchValue2 = touchRead(T2);
-    int touchValue3 = touchRead(T3);
-    
-    // 判断是否触摸
-    if (touchValue0 < 50 || touchValue1 < 50 || touchValue2 < 50 || touchValue3 < 50) {
+    // ESP32 电容触摸只有离散电极（T0~T3），没有二维坐标矩阵。
+    // 这里把 4 个电极其一被触发映射为「屏幕上的 4 个固定触摸区」，
+    // 而不是把 ADC 读值 map 成 x/y（那样读值变化会被误当成位置移动）。
+    // 触摸区位置：0=左上 1=右上 2=左下 3=右下 —— 覆盖整屏 800x480 参考坐标系。
+    static const int TOUCH_THRESHOLD = 50;
+    static const int ZONE_X[4] = {200, 600, 200, 600};
+    static const int ZONE_Y[4] = {120, 120, 360, 360};
+
+    int touchValue[4] = {
+      touchRead(T0), touchRead(T1), touchRead(T2), touchRead(T3)
+    };
+    int zone = -1;
+    for (int i = 0; i < 4; i++) {
+      if (touchValue[i] < TOUCH_THRESHOLD) {
+        zone = i;
+        break;
+      }
+    }
+
+    if (zone >= 0) {
       rawPoint.pressed = true;
-      
-      // 简化的触摸坐标计算（实际应用中需要更复杂的算法）
-      rawPoint.x = map(touchValue0, 0, 100, 0, 800);
-      rawPoint.y = map(touchValue1, 0, 100, 0, 480);
-      
-      // 应用校准
-      rawPoint.x = rawPoint.x * xCalibration[0] + xCalibration[1];
-      rawPoint.y = rawPoint.y * yCalibration[0] + yCalibration[1];
+      rawPoint.x = (int)(ZONE_X[zone] * xCalibration[0] + xCalibration[1]);
+      rawPoint.y = (int)(ZONE_Y[zone] * yCalibration[0] + yCalibration[1]);
     }
     
     // 应用滤波

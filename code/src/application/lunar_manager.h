@@ -92,7 +92,11 @@ private:
   LunarInfo parseLunarDataBackup(const String& jsonData); // 解析备用API的数据
   LunarInfo parseLunarDataSecondaryBackup(const String& jsonData); // 解析次备用API的数据
   String getGanZhi(int year, int month, int day);
+  String getMonthGanZhi(int year, int month, int day);
+  String getDayGanZhi(int year, int month, int day);
   String getAnimal(int year);
+  // 对 LunarInfo 缺失的干支/生肖字段用本地算法补齐
+  void fillGanZhi(LunarInfo& info, int year, int month, int day);
 };
 
 #endif // LUNAR_MANAGER_H
