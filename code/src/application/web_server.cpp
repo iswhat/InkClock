@@ -473,86 +473,36 @@ void WebServerManager::handleAddPlugin() {
 
 void WebServerManager::handleUpdatePlugin() {
     DEBUG_PRINTLN("处理更新插件请求");
-    
+
     // 检查登录状态
     if (!isAuthenticated()) {
         server.sendHeader("Location", "/login");
         server.send(302, "text/plain", "");
         return;
     }
-    
-    // 检查是否有插件ID和文件上传
-    if (server.hasArg("plugin_id") && server.hasArg("plugin_file")) {
-        String pluginId = server.arg("plugin_id");
-        HTTPUpload& upload = server.upload();
-        static String currentPluginName;
-        static std::vector<uint8_t> pluginData;
-        
-        if (upload.status == UPLOAD_FILE_START) {
-            // 开始上传
-            pluginData.clear();
-            currentPluginName = upload.filename;
-            DEBUG_PRINTF("开始更新插件文件: %s\n", upload.filename.c_str());
-        } else if (upload.status == UPLOAD_FILE_WRITE) {
-            // 写入数据
-            for (size_t i = 0; i < upload.currentSize; i++) {
-                pluginData.push_back(upload.buf[i]);
-            }
-        } else if (upload.status == UPLOAD_FILE_END) {
-            // 上传完成
-            DEBUG_PRINTF("插件文件更新完成, 大小: %u bytes\n", upload.totalSize);
-            
-            // 获取插件管理器实例
-            auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
-            if (pluginManager) {
-                // 保存插件文件并更新
-                String pluginPath = "/plugins/" + currentPluginName;
-                // 这里需要实现文件保存逻辑
-                bool success = pluginManager->reloadAllPlugins();
-                if (success) {
-                    server.sendHeader("Location", "/plugins?success=update");
-                } else {
-                    server.sendHeader("Location", "/plugins?error=update");
-                }
-            } else {
-                server.sendHeader("Location", "/plugins?error=manager");
-            }
-        }
-    } else {
-        server.sendHeader("Location", "/plugins?error=params");
-    }
+
+    // 原实现把上传的文件收进 std::vector 后并不保存，只是调了一下
+    // reloadAllPlugins() 就跳转 "success=update"。
+    // 同 handleAddPlugin：ESP32/ESP8266 无法运行期加载本机代码，
+    // 插件只能编译期用 REGISTER_PLUGIN 注册，在线更新插件代码不可行。
+    server.sendHeader("Location", "/plugins?error=unsupported");
     server.send(302, "text/plain", "");
 }
 
 void WebServerManager::handleDeletePlugin() {
     DEBUG_PRINTLN("处理删除插件请求");
-    
+
     // 检查登录状态
     if (!isAuthenticated()) {
         server.sendHeader("Location", "/login");
         server.send(302, "text/plain", "");
         return;
     }
-    
-    // 检查是否有插件ID
-    if (server.hasArg("plugin_id")) {
-        String pluginId = server.arg("plugin_id");
-        
-        // 获取插件管理器实例
-        auto pluginManager = DependencyInjectionContainer::getInstance()->getPluginManager();
-        if (pluginManager) {
-            bool success = pluginManager->unregisterPlugin(std::string(pluginId.c_str()));
-            if (success) {
-                server.sendHeader("Location", "/plugins?success=delete");
-            } else {
-                server.sendHeader("Location", "/plugins?error=delete");
-            }
-        } else {
-            server.sendHeader("Location", "/plugins?error=manager");
-        }
-    } else {
-        server.sendHeader("Location", "/plugins?error=id");
-    }
+
+    // 插件为编译期注册（REGISTER_PLUGIN），运行期没有可删除的插件实体；
+    // 原实现调用 unregisterPlugin() 会把编译进固件的插件从注册表里抹掉，
+    // 重启后又会回来，属于误导性行为。明确回 unsupported。
+    server.sendHeader("Location", "/plugins?error=unsupported");
     server.send(302, "text/plain", "");
 }
 
