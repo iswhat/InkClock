@@ -229,14 +229,24 @@ updateDisplay();   // ← 整屏重绘
 
 ---
 
-### M-02 display_manager.cpp / web_server.cpp 仍然过大
+### M-02 display_manager.cpp / web_server.cpp 仍然过大 —— ✅ 已拆分（2026-12-22）
 
-| 文件 | 行数 | 问题 |
-|---|---|---|
-| `display_manager.cpp` | 5,027 | 单文件包含绘制/布局/刷新/状态机 |
-| `web_server.cpp` | 3,070 | 单文件包含路由/处理器/序列化 |
+| 文件 | 原行数 | 现行数 | 现状 |
+|---|---|---|---|
+| `display_manager.cpp` | 5,027 → 2,672 | **1,004** | 构造/析构/init/showSplash/updateDisplay/updateDisplayPartial/drawMessage/drawImage/drawGIF/setDisplayDriver |
+| ├ `display_manager_widgets.cpp` | — | **890** | drawHeader/drawFooter/clearScreen/时钟/电池/状态栏/天气/传感器/消息条目/页面占位/字号计算/时区/刷新区域 |
+| ├ `display_manager_layout.cpp` | — | **687** | 左右面板绘制/布局/屏幕尺寸/方向/applyLayout/页面切换 |
+| └ `display_manager_alarm.cpp` | — | **273** | showAlarm/hideAlarm/updateAlarmDisplay/消息动画/传感器异常报警 |
+| `web_server.cpp` | 3,070 → 1,907 | **603** | 构造/析构/init/loop/页面 handlers/插件管理 handlers |
+| ├ `web_server_auth.cpp` | — | **443** | hashPassword/初始凭据/登录/登出/权限/用户管理/忘记密码/邮箱校验 |
+| └ `web_server_api.cpp` | — | **1,103** | 传感器/设备状态/消息/WiFi/股票/字体/TF 卡/插件/固件 OTA/字体上传/恢复出厂/远程控制/数据同步/刷新显示 |
 
-P1 中已抽出 `display/drawers/`，但主文件未瘦身。
+拆分方式：按主题移动函数定义，函数实现逐字节不变；`build_src_filter` 为 `+<*>`
+默认全收，新文件自动参与编译。`web_server` 三份文件各自保留 include 头部与
+`getModule<T>` 模板，`getCoreSystem()` 改为 `static` 避免重复符号。
+
+验证：esp32-wroom-32 / esp32-virt / nodemcuv2 三环境编译 SUCCESS
+（提交 `d092749` 拆分 display、`1904a00` 拆分 web_server）。
 
 ---
 
@@ -312,10 +322,18 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
 
 ---
 
-### M-04 .env.example 与 .env 内容不一致
+### M-04 .env.example 与 .env 内容不一致 —— ✅ 已核实（2026-12-22）
 
-`.env` (1384 bytes) vs `.env.example` (1356 bytes)
-需核实是否遗漏了新配置项（如 `user_settings` 相关）。
+逐键比对（`temp/_env_diff.py`）结果：
+
+- `.env` 独有：`WEB_SERVER_DEFAULT_PASSWORD` —— **运行时注入**，由 PhpEnvLoader
+  在首次启动时生成随机密码写入，本就不应出现在 `.env.example`（已在 `.env.example`
+  注释区说明该变量由运行时自动生成）
+- `.env.example` 独有：`JWT_EXPIRATION` —— `.env` 里使用默认值（未显式配置），不是缺项
+- 其余 16 个键完全一致
+
+`.env` 已在 `.gitignore` 中且**不再被 git 跟踪**（`git ls-files` 无 `.env`），仅
+`.env.example` 与 `.env.production` 入库。原「需核实」现已核实：无需改动。
 
 ---
 
@@ -505,9 +523,9 @@ ENABLE_VIDEO_MESSAGE  ENABLE_VOICE_MESSAGE ENABLE_YG1006
 | H-04 | 网关默认放行 | 🟠 高 | 潜在越权 | 低 |
 | H-05 | JWT 密钥硬编码 | 🟠 高 | 认证伪造 | 低 |
 | M-01 | 墨水屏消息全屏闪烁 | 🟡 中 | 体验 | 中 |
-| M-02 | 两大文件过大 | 🟡 中 | 可维护性 | 高 |
+| M-02 | 两大文件过大 | 🟡 中 | 可维护性 | ✅ 已拆分（display 4 文件 / web 3 文件） |
 | M-03 | 35 个假开关宏 | 🟡 中 | 配置误导 + Flash | 中 |
-| M-04 | `.env` 与 `.env.example` 不一致 | 🟡 中 | 部署 | 低 |
+| M-04 | `.env` 与 `.env.example` 不一致 | 🟡 中 | 部署 | ✅ 已核实：仅运行时注入项差异，无需改 |
 | M-05 | 设备面板与后台双入口 | 🟡 中 | 架构 | 高（需决策）→ 已部分修复 |
 | M-06 | 20 处 blocking delay | 🟡 中 | 稳定性 | 已核查：均不在热路径，不改 |
 
@@ -527,9 +545,9 @@ P1（本周）
 
 P2（迭代）
   M-01 墨水屏局部刷新
-  M-02 大文件拆分
+  M-02 大文件拆分  ✅ 已完成（display 4 文件 / web_server 3 文件）
   M-03 传感器宏清理（35 个假开关）
-  M-04 配置项对齐
+  M-04 配置项对齐  ✅ 已核实（仅运行时注入项差异）
   M-05 设备面板与后台职责边界（需产品决策）
   M-06 blocking delay 热路径核查  ✅ 已核查（均非热路径）
 ```
