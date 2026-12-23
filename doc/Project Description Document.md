@@ -288,8 +288,6 @@ src/
 │   │   ├── tgs2600_driver.cpp/h
 │   │   └── tsl2561_driver.cpp/h
 │   ├── audio_driver.cpp/h
-├── extensions/         # Extension modules
-│   └── plugin_manager.cpp/h
 ├── plugins/            # Plugin modules
 │   ├── example_plugin.cpp/h
 ├── audio_manager.cpp/h

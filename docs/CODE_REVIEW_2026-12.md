@@ -282,7 +282,7 @@ return 'inkclock-dev-only-fallback-secret-key-do-not-use-in-production';  // 硬
 ## 先澄清一个误解
 
 之前"34 个页面中 20 个纯静态"的说法不准确。实际是：
-- **12 个 `device-screen-*.html` 是设计预览页**，按设计就不接后端（只用 URL 参数 + 本地时钟），合理
+- **12 个 `device-screen-*.html` 是设计预览页**，按设计就不接后端（数据写死，是各尺寸布局的静态稿），合理
 - **真正"该接没接"的是管理页内部的接口路径错位**，页面不是假的，是接线接错了
 
 ## P0
