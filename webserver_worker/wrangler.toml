@@ -3,11 +3,13 @@ main = "src/index.ts"
 compatibility_date = "2025-07-18"
 compatibility_flags = ["nodejs_compat"]
 
-# 自定义域名（需先在 Cloudflare 上为 ic.eoeoo.com 添加独立解析记录，
-# 且从「剧灵」Worker 的 Routes 中移除该域名，否则会被其 301 规则劫持）
+# 自定义域名：Cloudflare 自动创建 ic.eoeoo.com 的 DNS 记录与证书，Worker 即源站
+# 注意：eoeoo.com 站内有一条 edge 级重定向规则会先把全部子域 301 到 https://jl.uoouo.com/
+# （实测 inkclock-api 调用数 0、originResponseStatus=0），需到控制台
+# eoeoo.com → Rules → Redirect Rules / Page Rules 删除或停用该规则后，本域名才由 Worker 响应
 [[routes]]
-pattern = "ic.eoeoo.com/*"
-zone_name = "eoeoo.com"
+pattern = "ic.eoeoo.com"
+custom_domain = true
 
 # D1 数据库：设备注册、消息、固件版本
 [[d1_databases]]

@@ -111,11 +111,15 @@ npx wrangler deploy
 
 ### 域名前置条件
 
-`wrangler.toml` 中配置了 `ic.eoeoo.com/*` 路由。部署前必须：
+`wrangler.toml` 用 Worker 自定义域名把 `ic.eoeoo.com` 直接挂到 `inkclock-api`
+（`[[routes]]` `pattern = "ic.eoeoo.com"` + `custom_domain = true`），部署时 Cloudflare
+自动创建 DNS 记录与证书，无需手工建记录。部署前必须：
 
-1. 在 Cloudflare DNS 为 `ic` 添加独立解析记录（当前被 `*.eoeoo.com` 泛解析覆盖）
-2. 从「剧灵 juling」Worker 的 Routes 中移除 `ic.eoeoo.com/*`（否则仍会被 301 劫持）
-3. 确认 `https://ic.eoeoo.com/health` 返回本 Worker 的 JSON，而非跳转
+1. 到 Cloudflare 控制台 → `eoeoo.com` → **Rules** → **Redirect Rules**（以及旧版 **Page Rules**、
+   账户级 **Bulk Redirects**），删除或停用把 `eoeoo.com` 下子域整体 301 到 `https://jl.uoouo.com/` 的规则。
+   该规则在 Worker 之前执行：实测 `inkclock-api` 调用次数为 0、HTTP 分析里 `originResponseStatus = 0`
+   （301 由边缘产生，不是源站），任意随机子域同样 301。
+2. 确认 `https://ic.eoeoo.com/health` 返回本 Worker 的 JSON（`service: InkClock API`），而不是 301。
 
 ## 定时任务
 
