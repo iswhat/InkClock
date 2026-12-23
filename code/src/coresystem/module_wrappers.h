@@ -16,6 +16,8 @@
 
 #if ENABLE_MESSAGE
   #include "application/message_manager.h"
+  // 由 main.cpp 定义并注册进 DI 的全局实例；wrapper 不另持一份。
+  extern MessageManager g_messageManager;
 #endif
 
 #if ENABLE_STOCK
@@ -32,14 +34,14 @@
  */
 class MessageModuleWrapper : public IModule {
 public:
-    MessageModuleWrapper() : messageManager() {}
+    MessageModuleWrapper() {}
 
     void init() override {
-        messageManager.init();
+        g_messageManager.init();
     }
 
     void loop() override {
-        messageManager.loop();
+        g_messageManager.loop();
     }
 
     String getName() const override {
@@ -61,11 +63,8 @@ public:
     }
 
     MessageManager& getMessageManager() {
-        return messageManager;
+        return g_messageManager;
     }
-
-private:
-    MessageManager messageManager;
 };
 #endif // ENABLE_MESSAGE
 

@@ -14,11 +14,8 @@
 #include "application/wifi_manager.h"
 #include "application/message_manager.h"
 #include "application/api_manager.h"
+#include "coresystem/dependency_injection.h"
 
-// 外部全局对象
-extern WiFiManager wifiManager;
-extern MessageManager messageManager;
-extern APIManager apiManager;
 
 // WebServer配置
 #define DEVICE_ID_FILE "/device_id.txt"
@@ -102,7 +99,8 @@ void WebClient::init() {
 
 void WebClient::loop() {
   // 检查WiFi连接
-  if (!wifiManager.isConnected()) {
+  WiFiManager* wifiManager = DependencyInjectionContainer::getInstance()->getWiFiManager();
+  if (wifiManager == nullptr || !wifiManager->isConnected()) {
     return;
   }
   
@@ -147,7 +145,11 @@ bool WebClient::registerDevice() {
     req.timeout = 10000;
     req.type = API_TYPE_CUSTOM;
     req.cacheTime = 0;
-    ApiResponse apiResponse = apiManager.sendRequest(req);
+    APIManager* apiManager = DependencyInjectionContainer::getInstance()->getAPIManager();
+    if (apiManager == nullptr) {
+      return false;
+    }
+    ApiResponse apiResponse = apiManager->sendRequest(req);
 
     // 检查请求结果
     if (apiResponse.status == API_STATUS_SUCCESS) {
@@ -203,7 +205,11 @@ bool WebClient::fetchMessages() {
     req.timeout = 15000;
     req.type = API_TYPE_CUSTOM;
     req.cacheTime = 0;   // 消息必须实时，不能走缓存
-    ApiResponse apiResponse = apiManager.sendRequest(req);
+    APIManager* apiManager = DependencyInjectionContainer::getInstance()->getAPIManager();
+    if (apiManager == nullptr) {
+      return false;
+    }
+    ApiResponse apiResponse = apiManager->sendRequest(req);
 
     // 检查请求结果
     if (apiResponse.status == API_STATUS_SUCCESS) {
@@ -264,7 +270,11 @@ bool WebClient::sendMessage(String content, String type) {
     req.timeout = 10000;
     req.type = API_TYPE_CUSTOM;
     req.cacheTime = 0;
-    ApiResponse apiResponse = apiManager.sendRequest(req);
+    APIManager* apiManager = DependencyInjectionContainer::getInstance()->getAPIManager();
+    if (apiManager == nullptr) {
+      return false;
+    }
+    ApiResponse apiResponse = apiManager->sendRequest(req);
 
     // 检查请求结果
     if (apiResponse.status == API_STATUS_SUCCESS) {
@@ -291,7 +301,8 @@ String WebClient::getDeviceInfo() {
   
   // 设备信息
   doc["mac_address"] = WiFi.macAddress();
-  doc["ip_address"] = wifiManager.getIPAddress();
+  WiFiManager* wifiManager = DependencyInjectionContainer::getInstance()->getWiFiManager();
+  doc["ip_address"] = wifiManager != nullptr ? wifiManager->getIPAddress() : String("");
   
   // 硬件型号
   #if CURRENT_HARDWARE_MODEL == HARDWARE_MODEL_ESP32_C3_DEFAULT
@@ -400,7 +411,10 @@ void WebClient::processMessages(JsonArray messages) {
     String type = message["type"].as<String>();
     
     // 添加到消息管理器
-    messageManager.addMessage(sender, content, 
-      type == "image" ? MESSAGE_IMAGE : (type == "audio" ? MESSAGE_AUDIO : MESSAGE_TEXT));
+    MessageManager* messageManager = DependencyInjectionContainer::getInstance()->getMessageManager();
+    if (messageManager != nullptr) {
+      messageManager->addMessage(sender, content,
+        type == "image" ? MESSAGE_IMAGE : (type == "audio" ? MESSAGE_AUDIO : MESSAGE_TEXT));
+    }
   }
 }

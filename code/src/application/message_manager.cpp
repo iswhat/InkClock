@@ -9,6 +9,7 @@
 #include <ArduinoJson.h>
 #include "application/time_manager.h"
 #include "coresystem/event_bus.h"
+#include "coresystem/dependency_injection.h"
 
 // 外部全局对象
 extern TimeManager timeManager;
@@ -106,7 +107,8 @@ bool MessageManager::addMessage(String sender, String content, MessageType type,
   
   // 获取当前时间
   unsigned long currentTime = millis();
-  String timeStr = timeManager.getTimeString();
+  TimeManager* timeManager = DependencyInjectionContainer::getInstance()->getTimeManager();
+  String timeStr = timeManager != nullptr ? timeManager->getTimeString() : String("");
   
   // 创建新消息
   MessageData newMessage;

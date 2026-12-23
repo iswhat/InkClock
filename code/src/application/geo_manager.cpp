@@ -11,10 +11,7 @@
 #include "application/api_manager.h"
 #include "coresystem/config_manager.h"
 #include <ArduinoJson.h>
-
-// 外部全局对象
-extern WiFiManager wifiManager;
-extern APIManager apiManager;
+#include "coresystem/dependency_injection.h"
 
 // 静态成员初始化
 const char* GeoManager::GEO_API_URL = "http://ip-api.com/json/?lang=zh-CN"; // 主地理API（公共免密钥）
@@ -128,7 +125,8 @@ void GeoManager::loop() {
 
 bool GeoManager::autoDetectLocation() {
     // 检查WiFi连接
-    if (!wifiManager.isConnected()) {
+    WiFiManager* wifiManager = DependencyInjectionContainer::getInstance()->getWiFiManager();
+    if (wifiManager == nullptr || !wifiManager->isConnected()) {
         DEBUG_PRINTLN("WiFi未连接，无法自动检测地理位置");
         return false;
     }
@@ -156,7 +154,12 @@ bool GeoManager::autoDetectLocation() {
 
 bool GeoManager::tryDetectLocation(const char* apiUrl) {
     // 使用API管理器发送HTTP请求
-    ApiResponse apiResponse = apiManager.get(apiUrl, API_TYPE_CUSTOM, DETECTION_INTERVAL);
+    APIManager* apiManager = DependencyInjectionContainer::getInstance()->getAPIManager();
+    if (apiManager == nullptr) {
+        DEBUG_PRINTLN("API管理器不可用");
+        return false;
+    }
+    ApiResponse apiResponse = apiManager->get(apiUrl, API_TYPE_CUSTOM, DETECTION_INTERVAL);
     
     // 检查请求结果
     if (apiResponse.status != API_STATUS_SUCCESS && apiResponse.status != API_STATUS_CACHED) {

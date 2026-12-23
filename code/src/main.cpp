@@ -516,14 +516,14 @@ T* getModule() {
 #if ENABLE_FIRMWARE
   class FirmwareModuleWrapper : public IModule {
   public:
-    FirmwareModuleWrapper() : firmwareManager() {}
+    FirmwareModuleWrapper() {}
     
     void init() override {
-      firmwareManager.init();
+      g_firmwareManager.init();
     }
     
     void loop() override {
-      firmwareManager.loop();
+      g_firmwareManager.loop();
     }
     
     String getName() const override {
@@ -545,11 +545,8 @@ T* getModule() {
     }
     
     FirmwareManager& getFirmwareManager() {
-      return firmwareManager;
+      return g_firmwareManager;
     }
-    
-  private:
-    FirmwareManager firmwareManager;
   };
 #endif
 
@@ -668,14 +665,14 @@ private:
 
 class TimeModuleWrapper : public IModule {
 public:
-  TimeModuleWrapper() : timeManager() {}
+  TimeModuleWrapper() {}
   
   void init() override {
-    timeManager.init();
+    g_timeManager.init();
   }
   
   void loop() override {
-    timeManager.loop();
+    g_timeManager.loop();
   }
   
   String getName() const override {
@@ -697,23 +694,20 @@ public:
   }
   
   TimeManager& getTimeManager() {
-    return timeManager;
+    return g_timeManager;
   }
-  
-private:
-  TimeManager timeManager;
 };
 
 class LunarModuleWrapper : public IModule {
 public:
-  LunarModuleWrapper() : lunarManager() {}
+  LunarModuleWrapper() {}
   
   void init() override {
-    lunarManager.init();
+    g_lunarManager.init();
   }
   
   void loop() override {
-    lunarManager.loop();
+    g_lunarManager.loop();
   }
   
   String getName() const override {
@@ -735,23 +729,20 @@ public:
   }
   
   LunarManager& getLunarManager() {
-    return lunarManager;
+    return g_lunarManager;
   }
-  
-private:
-  LunarManager lunarManager;
 };
 
 class WeatherModuleWrapper : public IModule {
 public:
-  WeatherModuleWrapper() : weatherManager() {}
+  WeatherModuleWrapper() {}
   
   void init() override {
-    weatherManager.init();
+    g_weatherManager.init();
   }
   
   void loop() override {
-    weatherManager.loop();
+    g_weatherManager.loop();
   }
   
   String getName() const override {
@@ -773,23 +764,20 @@ public:
   }
   
   WeatherManager& getWeatherManager() {
-    return weatherManager;
+    return g_weatherManager;
   }
-  
-private:
-  WeatherManager weatherManager;
 };
 
 class SensorModuleWrapper : public IModule {
 public:
-  SensorModuleWrapper() : sensorManager() {}
+  SensorModuleWrapper() {}
   
   void init() override {
-    sensorManager.init();
+    g_sensorManager.init();
   }
   
   void loop() override {
-    sensorManager.loop();
+    g_sensorManager.loop();
   }
   
   String getName() const override {
@@ -811,11 +799,8 @@ public:
   }
   
   SensorManager& getSensorManager() {
-    return sensorManager;
+    return g_sensorManager;
   }
-  
-private:
-  SensorManager sensorManager;
 };
 
 class ButtonModuleWrapper : public IModule {
