@@ -113,13 +113,15 @@ npx wrangler deploy
 
 `wrangler.toml` 用 Worker 自定义域名把 `ic.eoeoo.com` 直接挂到 `inkclock-api`
 （`[[routes]]` `pattern = "ic.eoeoo.com"` + `custom_domain = true`），部署时 Cloudflare
-自动创建 DNS 记录与证书，无需手工建记录。部署前必须：
+自动创建 DNS 记录与证书，无需手工建记录。
 
-1. 到 Cloudflare 控制台 → `eoeoo.com` → **Rules** → **Redirect Rules**（以及旧版 **Page Rules**、
-   账户级 **Bulk Redirects**），删除或停用把 `eoeoo.com` 下子域整体 301 到 `https://jl.uoouo.com/` 的规则。
-   该规则在 Worker 之前执行：实测 `inkclock-api` 调用次数为 0、HTTP 分析里 `originResponseStatus = 0`
-   （301 由边缘产生，不是源站），任意随机子域同样 301。
-2. 确认 `https://ic.eoeoo.com/health` 返回本 Worker 的 JSON（`service: InkClock API`），而不是 301。
+注意 `eoeoo.com` zone 有一条 `http_request_dynamic_redirect` 规则集「Wildcard redirect to Juling」
+（规则 id `ee2501ea44fd435398f04d94c2a6c1f5`），会把除白名单外**所有子域** 301 到 `https://jl.uoouo.com/`，
+且该规则在 Worker 之前执行。该规则表达式已追加 `http.host ne "ic.eoeoo.com"`，所以 `ic.eoeoo.com`
+可以直接命中本 Worker；换域名时要把新主机名也加进例外，否则会收到 301 而不是 Worker 响应。
+
+验证：`curl https://ic.eoeoo.com/api/health` →
+`{"success":true,"data":{"status":"healthy","database":"ok",...}}`。
 
 ## 定时任务
 

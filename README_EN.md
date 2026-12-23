@@ -113,6 +113,9 @@ npm run dev          # local
 npm run deploy       # deploy (wrangler.toml ships the InkClock D1 ID; swap in your own database_id for your account)
 ```
 
+> Live instance: <https://ic.eoeoo.com> (Worker Custom Domain). `GET /api/health` returns
+> `{"success":true,"data":{"status":"healthy","database":"ok"}}`; `GET /api/status` returns counters.
+
 ### 5. First boot
 
 1. The device starts an AP named `InkClock-XXXX`;
@@ -171,7 +174,6 @@ Honest list (measured 2026-12-23):
 |---|---|
 | Module layer (ModuleWrapper) disabled | `INKCLOCK_ENABLE_MODULE_REGISTRY` is undefined; core managers are wired through the DI container + global instances. Enabling it links, but the image is 1,835,436 B vs the 1,769,472 B app partition (103.7%), so it stays off |
 | Very small flash headroom | Measured: esp32-wroom-32 95.1% (1,683,200 B), esp32-virt 94.3% (1,667,752 B), nodemcuv2 89.6% (935,971 B); the two display drivers cannot coexist |
-| Worker deployed, `ic.eoeoo.com` still 301-hijacked | Deployed `inkclock-api` (version `fa420f9f-312a-4047-880d-9aa84b144d9f`, 132.86 KiB / gzip 25.32 KiB) bound to D1 `inkclock` (ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`, 18 tables). `JWT_SECRET` / `API_KEY` are set as production random values via `wrangler secret put`; `wrangler.toml` no longer carries secrets (local dev uses gitignored `webserver_worker/.dev.vars`). `ic.eoeoo.com` is now a Worker Custom Domain (`custom_domain = true`, Cloudflare creates DNS and certificate automatically), but an edge-level redirect rule in the `eoeoo.com` zone returns 301 → `jl.uoouo.com` for every subdomain first: measured `inkclock-api` invocations = 0, `originResponseStatus = 0`, any random subdomain also gets 301 (only the two older Worker custom domains `stu/hb.eoeoo.com` return 200). The wrangler OAuth token has no ruleset permission (`/rulesets` and `/pagerules` both 403), so the rule must be deleted or disabled in the dashboard before the Worker can respond. `inkclock-api.iswhat.workers.dev` is enabled, but workers.dev is unreachable from this network, so end-to-end HTTP is unverified |
 | 13 `device-screen-*.html` are static design previews | 12 per-size mockups + `device-screen-ui.html` switcher; hardcoded data, no API calls — kept as layout references by design |
 | No physical hardware verification | Only compile-level checks and QEMU virtual-display PNGs; real e-paper refresh, battery life and boot time are not covered |
 | Wokwi sim needs a personal token | Optional; the virtual display path needs no token |

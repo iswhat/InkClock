@@ -120,6 +120,9 @@ npm run dev          # 本地
 npm run deploy       # 部署（wrangler.toml 已填 InkClock 的 inkclock 库 ID，部署到自己的 Cloudflare 账号时请换成自己的 D1 database_id）
 ```
 
+> 线上实例：<https://ic.eoeoo.com>（Worker 自定义域名）。`GET /api/health` 返回
+> `{"success":true,"data":{"status":"healthy","database":"ok"}}`，`GET /api/status` 返回设备/消息计数。
+
 ### 5. 设备首次上电
 
 1. 设备开启热点 `InkClock-XXXX`；
@@ -176,7 +179,6 @@ python scripts\setup_toolchain.py --check  :: 只检查
 |---|---|
 | 模块层（ModuleWrapper）未启用 | `INKCLOCK_ENABLE_MODULE_REGISTRY` 无定义，核心管理器走 DI 容器 + 全局实例装配。打开开关后链接可通过，但固件 1,835,436 B 超出 app 分区 1,769,472 B（103.7%），暂放不下 |
 | Flash 余量很小 | 实测 esp32-wroom-32 95.1%（1,683,200 B）、esp32-virt 94.3%（1,667,752 B）、nodemcuv2 89.6%（935,971 B）；两套显示驱动只能二选一 |
-| Worker 已部署、`ic.eoeoo.com` 仍被 301 劫持 | 已部署 `inkclock-api`（版本 `fa420f9f-312a-4047-880d-9aa84b144d9f`，132.86 KiB / gzip 25.32 KiB），绑定 D1 `inkclock`（ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`，18 张表）；`JWT_SECRET` / `API_KEY` 已用 `wrangler secret put` 写入生产随机值，`wrangler.toml` 不再含密钥（本地开发用已 gitignore 的 `webserver_worker/.dev.vars`）；`ic.eoeoo.com` 已改为 Worker 自定义域名（`custom_domain = true`，Cloudflare 自动建 DNS/证书），但 `eoeoo.com` 站内一条 edge 级重定向规则会先对所有子域返回 301 → `jl.uoouo.com`：实测 `inkclock-api` 调用数为 0、`originResponseStatus = 0`、任意随机子域同样 301（仅 `stu/hb.eoeoo.com` 两个旧自定义域名 Worker 返回 200）；wrangler OAuth token 无 ruleset 权限（`/rulesets`、`/pagerules` 均 403），需在控制台删除/停用该规则后才能看到 Worker 响应；另已开启 `inkclock-api.iswhat.workers.dev`，本机网络无法访问 workers.dev，端到端 HTTP 尚未验证 |
 | 13 个 `device-screen-*.html` 是静态设计预览页 | 12 个尺寸页 + `device-screen-ui.html` 切换页，数据写死、不调后端接口，按设计作为布局参考 |
 | 无实物硬件验证 | 只做了编译级验证与 QEMU 虚拟显示出图；真实墨水屏刷新、续航、启动耗时不包含在这套验证里 |
 | Wokwi 仿真需个人 token | 可选路径，免费额度受限；不依赖它也能用虚拟显示完成界面验证 |

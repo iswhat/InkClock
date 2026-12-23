@@ -4,9 +4,8 @@ compatibility_date = "2025-07-18"
 compatibility_flags = ["nodejs_compat"]
 
 # 自定义域名：Cloudflare 自动创建 ic.eoeoo.com 的 DNS 记录与证书，Worker 即源站
-# 注意：eoeoo.com 站内有一条 edge 级重定向规则会先把全部子域 301 到 https://jl.uoouo.com/
-# （实测 inkclock-api 调用数 0、originResponseStatus=0），需到控制台
-# eoeoo.com → Rules → Redirect Rules / Page Rules 删除或停用该规则后，本域名才由 Worker 响应
+# 注意：eoeoo.com 的重定向规则「Wildcard redirect to Juling」会把非白名单子域 301 到
+# https://jl.uoouo.com/（且先于 Worker 执行）；其表达式已追加 http.host ne "ic.eoeoo.com"
 [[routes]]
 pattern = "ic.eoeoo.com"
 custom_domain = true
