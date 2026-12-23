@@ -254,6 +254,6 @@ bodmer/TFT_eSPI@^2.5.43
 | `node` / `npm` 不在 PATH | 已解决：node 26.15.0 / npm 11.21.3 已在 PATH，Worker 的 `tsc` 与 `test_worker_e2e.py` 可跑 |
 | `php` 不在 PATH | 已解决：统一用 `tools/php/php.exe` 显式调用 |
 | `wokwi.github.io` 的 `getaddrinfo` 失败（Errno 11004） | 已用 Chrome `--host-resolver-rules` 进程级兜底，不改系统配置 |
-| 远程 D1 已就绪、Worker 未部署 | `inkclock` 库已创建（ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）并写入 `wrangler.toml`；`schema.sql` 已导入（41 条语句 / 18 张表 / 0.23 MB）；本机 wrangler 已登录，`npm run deploy` 前需 `wrangler secret put` 覆盖 dev 用 JWT_SECRET / API_KEY；`ic.eoeoo.com` 仍 301，需改 DNS 并从剧灵 Worker 解绑 |
+| Worker 已部署、`ic.eoeoo.com` 仍 301 | `inkclock-api` 已部署（版本 `3ac6ff97-9e13-4852-908c-80007a5e44b2`），D1 `inkclock`（`5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）18 表已绑定；`JWT_SECRET` / `API_KEY` 已用 `wrangler secret put` 写入生产随机值，`wrangler.toml` 已移除明文密钥（本地开发用 gitignored `.dev.vars`）；路由 `ic.eoeoo.com/*` 已挂上，但 zone 级重定向规则仍返回 301 → `jl.uoouo.com`（wrangler OAuth token 无 ruleset 权限，需控制台删该规则）；`inkclock-api.iswhat.workers.dev` 已开启但本机网络不可达 workers.dev |
 | `ic.eoeoo.com` 仍 301 到 `jl.uoouo.com` | 需用户加 DNS 解析并从剧灵 Worker 解绑 |
 | `git rm --cached` 清理构建产物 | 不可逆，待用户确认 |

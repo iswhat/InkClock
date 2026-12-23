@@ -52,6 +52,7 @@ Thumbs.db
 desktop.ini
 
 # ---- 安全：本地环境变量与密钥，绝不入库 ----
+.dev.vars
 .env
 .env.local
 *.pem

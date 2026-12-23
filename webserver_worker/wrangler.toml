@@ -16,14 +16,11 @@ database_name = "inkclock"
 database_id = "5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35"
 
 [vars]
-# 非敏感配置；密钥请用 `wrangler secret put` 注入
+# 非敏感配置；密钥（JWT_SECRET / API_KEY）绝不出现在本文件：
+# - 生产：wrangler secret put JWT_SECRET / wrangler secret put API_KEY
+# - 本地：webserver_worker/.dev.vars（已 gitignore）
 API_ENV = "test"
 DEVICE_ONLINE_THRESHOLD_SEC = 300
-
-# 本地开发用默认值（生产必须用 wrangler secret put 覆盖）
-# 注意：此处不得写入真实密钥
-JWT_SECRET = "local-dev-jwt-secret-key-32-chars-min"
-API_KEY = "local-dev-api-key-for-device"
 CORS_ORIGIN = "*"
 
 [observability]

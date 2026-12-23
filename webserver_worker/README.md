@@ -93,7 +93,7 @@ node scripts/run-tests.mjs
 ## 部署
 
 ```bash
-# 1. 创建远程 D1
+# 1. 创建远程 D1（仓库的 wrangler.toml 已填 InkClock 的 inkclock 库 ID；自建时替换）
 npx wrangler d1 create inkclock
 # 把返回的 database_id 填入 wrangler.toml
 
@@ -103,6 +103,7 @@ npx wrangler d1 execute inkclock --remote --file=./schema.sql
 # 3. 注入密钥（不要写进 wrangler.toml）
 npx wrangler secret put JWT_SECRET   # 建议 32 位以上随机串
 npx wrangler secret put API_KEY      # 固件 X-API-Key
+# 本地开发值写在 webserver_worker/.dev.vars（已 gitignore），wrangler dev 自动读取
 
 # 4. 部署
 npx wrangler deploy
