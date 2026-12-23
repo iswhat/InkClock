@@ -251,9 +251,9 @@ bodmer/TFT_eSPI@^2.5.43
 
 | 项 | 状态 |
 |---|---|
-| `node` / `npm` 不在 PATH | 阻塞 `webserver_worker` 的 `tsc` 与 `diff-routes.mjs` |
-| `php` 不在 PATH | 阻塞 `webserver_php` 语法检查 |
+| `node` / `npm` 不在 PATH | 已解决：node 26.15.0 / npm 11.21.3 已在 PATH，Worker 的 `tsc` 与 `test_worker_e2e.py` 可跑 |
+| `php` 不在 PATH | 已解决：统一用 `tools/php/php.exe` 显式调用 |
 | `wokwi.github.io` 的 `getaddrinfo` 失败（Errno 11004） | 已用 Chrome `--host-resolver-rules` 进程级兜底，不改系统配置 |
-| 远程 D1 未创建 | `webserver_worker/wrangler.toml` 仍为 `PLACEHOLDER_REPLACE_WITH_REAL_ID` |
+| 远程 D1 已建、schema 未导入 / Worker 未部署 | `inkclock` 库已创建（ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）并写入 `wrangler.toml`；远程 0 表，`schema.sql` 未导入；本机 wrangler 未登录，`npm run deploy` 暂不可用 |
 | `ic.eoeoo.com` 仍 301 到 `jl.uoouo.com` | 需用户加 DNS 解析并从剧灵 Worker 解绑 |
 | `git rm --cached` 清理构建产物 | 不可逆，待用户确认 |

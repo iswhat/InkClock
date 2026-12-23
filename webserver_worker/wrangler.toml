@@ -13,7 +13,7 @@ zone_name = "eoeoo.com"
 [[d1_databases]]
 binding = "DB"
 database_name = "inkclock"
-database_id = "PLACEHOLDER_REPLACE_WITH_REAL_ID"
+database_id = "5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35"
 
 [vars]
 # 非敏感配置；密钥请用 `wrangler secret put` 注入

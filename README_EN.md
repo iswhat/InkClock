@@ -110,7 +110,7 @@ cd webserver_worker
 npm install
 npm run typecheck
 npm run dev          # local
-npm run deploy       # fill wrangler.toml database_id first
+npm run deploy       # deploy (wrangler.toml ships the InkClock D1 ID; swap in your own database_id for your account)
 ```
 
 ### 5. First boot
@@ -171,7 +171,7 @@ Honest list (measured 2026-12-23):
 |---|---|
 | Module layer (ModuleWrapper) disabled | `INKCLOCK_ENABLE_MODULE_REGISTRY` is undefined; core managers are wired through the DI container + global instances. Enabling it links, but the image is 1,835,436 B vs the 1,769,472 B app partition (103.7%), so it stays off |
 | Very small flash headroom | Measured: esp32-wroom-32 95.1% (1,683,200 B), esp32-virt 94.3% (1,667,752 B), nodemcuv2 89.6% (935,971 B); the two display drivers cannot coexist |
-| Worker remote D1 not wired | `wrangler.toml` `database_id` is still a placeholder; Worker runs are verified under `wrangler dev --local` only |
+| Worker remote D1 created, schema not imported yet | D1 database `inkclock` exists (ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`) and is wired into `wrangler.toml`; the remote DB has 0 tables, `schema.sql` has not been imported, and the Worker is not deployed yet (no local wrangler login; verified under `wrangler dev --local` only) |
 | 13 `device-screen-*.html` are static design previews | 12 per-size mockups + `device-screen-ui.html` switcher; hardcoded data, no API calls — kept as layout references by design |
 | No physical hardware verification | Only compile-level checks and QEMU virtual-display PNGs; real e-paper refresh, battery life and boot time are not covered |
 | Wokwi sim needs a personal token | Optional; the virtual display path needs no token |

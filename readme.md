@@ -117,7 +117,7 @@ cd webserver_worker
 npm install
 npm run typecheck
 npm run dev          # 本地
-npm run deploy       # 部署（需先在 wrangler.toml 填自己的 D1 database_id）
+npm run deploy       # 部署（wrangler.toml 已填 InkClock 的 inkclock 库 ID，部署到自己的 Cloudflare 账号时请换成自己的 D1 database_id）
 ```
 
 ### 5. 设备首次上电
@@ -176,7 +176,7 @@ python scripts\setup_toolchain.py --check  :: 只检查
 |---|---|
 | 模块层（ModuleWrapper）未启用 | `INKCLOCK_ENABLE_MODULE_REGISTRY` 无定义，核心管理器走 DI 容器 + 全局实例装配。打开开关后链接可通过，但固件 1,835,436 B 超出 app 分区 1,769,472 B（103.7%），暂放不下 |
 | Flash 余量很小 | 实测 esp32-wroom-32 95.1%（1,683,200 B）、esp32-virt 94.3%（1,667,752 B）、nodemcuv2 89.6%（935,971 B）；两套显示驱动只能二选一 |
-| Worker 远程 D1 未接入 | `wrangler.toml` 的 `database_id` 仍是占位符；Worker 版目前只在 `wrangler dev --local` 下验证通过 |
+| Worker 远程 D1 已创建、schema 未导入 | D1 数据库 `inkclock` 已建（ID `5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）并写入 `wrangler.toml`；远程库 0 表，`schema.sql` 尚未导入，Worker 也未部署（本机 wrangler 未登录，仅 `wrangler dev --local` 验证过） |
 | 13 个 `device-screen-*.html` 是静态设计预览页 | 12 个尺寸页 + `device-screen-ui.html` 切换页，数据写死、不调后端接口，按设计作为布局参考 |
 | 无实物硬件验证 | 只做了编译级验证与 QEMU 虚拟显示出图；真实墨水屏刷新、续航、启动耗时不包含在这套验证里 |
 | Wokwi 仿真需个人 token | 可选路径，免费额度受限；不依赖它也能用虚拟显示完成界面验证 |
