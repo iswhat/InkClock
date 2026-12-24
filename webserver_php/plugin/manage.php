@@ -7,6 +7,13 @@
 // 设置响应头
 header('Content-Type: text/html; charset=utf-8');
 
+// 该页面已停用：旧实现允许未认证的 POST 直接改写 plugin.json（添加任意插件 URL）。
+// 在线数据源/插件配置请使用管理后台（/plugins.html）或 /api/plugin 接口。
+http_response_code(410);
+header('Content-Type: text/plain; charset=utf-8');
+echo "plugin/manage.php 已停用：请使用管理后台插件页或 /api/plugin 接口。\n";
+exit;
+
 // 插件JSON文件路径
 $pluginJsonPath = dirname(__FILE__) . '/plugin.json';
 

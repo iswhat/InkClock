@@ -227,6 +227,7 @@ private:
     
     // 配置参数
     bool verifyCertificate;
+    String caCertPem; // api.tls_ca_cert 配置的 PEM 根证书（空=不校验证书）
     String proxyHost;
     uint16_t proxyPort;
     bool useProxy;

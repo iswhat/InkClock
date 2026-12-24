@@ -1,190 +1,136 @@
-# InkClock 墨水屏时钟万年历
+# InkClock
 
-[English](README_EN.md) · [文档](docs/) · [API 契约](docs/API_CONTRACT.md)
+**一台以「电子墨水屏 + 联网」为核心的桌面信息终端**：在 4.2 寸三色墨水屏（或 TFT 屏）上显示时间、日期、农历/干支、天气、股市、每日一句、消息、通知等小组件；通过 WiFi 连接你自己的服务器（PHP 或 Cloudflare Worker 二选一）完成配网、远程配置、消息推送与 OTA 固件更新。
 
-一个可以长期摆在桌上的墨水屏时钟：固件开源、后台自托管、硬件可自由组合。
-主控 ESP32 / ESP8266，显示支持 4.2" 三色墨水屏、ILI9341 TFT，以及用于免硬件验证的
-内存虚拟显示；服务端提供 PHP 与 Cloudflare Workers 两套同契约实现。
-
-> **当前状态**：三平台固件编译通过（esp32-wroom-32 95.1% / esp32-virt 94.3% /
-> nodemcuv2 89.6%），PHP 后台 120 条路由，Worker 后台本地验证通过。
-> 已知限制见[已知限制](#已知限制)。
+仓库同时包含产品化的完整链路：**固件 → 硬件配置器 → 两套可选后端 → 仿真与测试脚本 → 工具与文档**。
 
 ---
 
-## 项目做什么
+## 仓库结构
 
-- **显示**：时间 / 日期 / 农历（干支、生肖、宜忌）/ 天气 / 传感器 / 日历 / 待办，
-  按屏幕尺寸布局；墨水屏整屏刷新，TFT 与虚拟显示用于仿真验证。
-- **感知**：温湿度、气压、空气质量、光照、人体感应等传感器自动探测，未接硬件则跳过。
-- **配置**：设备热点配网（`192.168.4.1` 本地面板）+ 后台 Web 管理端（设备分组、固件推送、消息、插件）。
-- **固件更新**：ESP-IDF OTA + ECDSA 验签（ESP8266 fail-closed）+ 看门狗 + SPIFFS 配置备份。
-- **无实物也能开发**：虚拟显示驱动把帧缓冲经串口导出，主机侧渲染 PNG，可核对真实布局。
-
-## 由哪几部分组成
-
-| 部分 | 目录 | 技术栈 | 规模（实测） |
-|---|---|---|---|
-| 固件 | `code/` | C++ / PlatformIO / Arduino | 200 文件 · 5.3 万行 |
-| 服务端 A | `webserver_php/` | PHP 8.3 + SQLite | 71 PHP 文件 · 1.8 万行 · 120 路由 · 17 控制器 |
-| 服务端 B | `webserver_worker/` | TypeScript + Cloudflare Workers + D1 | 17 TS 文件 · 3,287 行 · 18 张表 |
-| Web 前端 | `webserver_php/public/` | 原生 HTML/JS/CSS | 34 页 + 2 个 JS（含 13 个静态屏幕预览页） |
-| 硬件配置器 | `hardware/hardware_selector.html` + `tools/generate_firmware.py` | HTML / Python | 浏览器选型页 + 命令行向导 |
-| 仿真与验证 | `scripts/` | Python / cmd | 编译、QEMU 仿真、出图、后端冒烟、Worker E2E |
-| 文档 | `doc/`（用户/硬件，中英）、`docs/`（工程） | Markdown | 18 + 11 篇 |
-
-```
-        ┌──────────────┐         ┌───────────────────┐
-        │   固件        │◄───────►│   服务端           │
-        │  ESP32/8266  │  HTTP   │  PHP 或 Worker     │
-        │  墨水屏/TFT   │  +JSON  │  同一份 API 契约    │
-        └──────┬───────┘         └─────────┬─────────┘
-               │                           │
-          I2C / SPI                   REST / JSON
-               │                           │
-        ┌──────┴───────┐         ┌─────────┴─────────┐
-        │  传感器/按键   │         │   Web 管理后台      │
-        └──────────────┘         └───────────────────┘
-```
-
-**为什么服务端有两套**：同一份 120 条路由契约，PHP 版可跑在任何支持 PHP 8.3 的主机，
-Worker 版跑在 Cloudflare 免费额度内。前端与固件只需切换 API 基地址。
-详见 [docs/BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md)。
+| 目录 | 内容 |
+| --- | --- |
+| `code/` | 设备固件（PlatformIO 工程，C++ / Arduino 框架，支持 ESP32 与 ESP8266） |
+| `webserver_php/` | PHP 后端（SQLite + 原生 PHP，自带 Web 管理后台前端） |
+| `webserver_worker/` | Cloudflare Worker 后端（TypeScript + D1，独立实现的同契约替代方案） |
+| `hardware/` | 硬件配置器（浏览器打开 `hardware/hardware_selector.html`，选配件 → 生成硬件组合配置与价格） |
+| `scripts/` | 仿真、构建、回归测试脚本（虚拟显示渲染、Worker 端到端测试等） |
+| `tools/` | 随仓库附带的小工具（PHP 运行时、cppcheck 等） |
+| `docs/` | 文档（需求、任务清单、静态审计、仿真说明、审阅报告等） |
+| `temp/` | 临时脚本与日志（不入库，可随时清空） |
 
 ---
 
-## 怎么使用
+## 系统组成
 
-### 1. 选硬件 → 生成对应固件
+### 1. 固件（`code/`）
 
-- 浏览器打开 `hardware/hardware_selector.html`（DIY 选配件页），按需勾选主控、显示、
-  传感器，得到硬件组合；
-- 或命令行运行 `python tools/generate_firmware.py`，按向导选择元件与要启用的功能，
-  生成最简配置与固件。
+- 框架：PlatformIO + Arduino，目标平台 **ESP32**（主）/ **ESP8266**（兼容，部分功能降级）。
+- 显示：
+  - 墨水屏：`GxEPD2` + 4.2 寸三色面板 `GxEPD2_420c`；
+  - TFT：`TFT_eSPI` + `ILI9341`；
+  - 两者共用同一个 `IDisplayDriver` 抽象与 `display_manager`（按屏幕尺寸/介质条件编译二选一）。
+- 主要模块（`code/src/`）：
+  - `coresystem/`：配置管理（WiFi 口令 AES-256 加密落盘）、事件总线、存储、插件调度、内存管理、日志、安全工具（随机密钥/加盐摘要）等；
+  - `application/`：网络、API 客户端、Web 配置服务（含静态页面与 REST API）、固件检查、显示管理（widgets / layout / alarm 拆分）；
+  - `drivers/`：显示、触摸、温湿度、光照、RTC、电源等驱动；
+  - `plugins/`：业务插件（时间日期、天气、股票、消息等）。
+- 固件更新：TF 卡 / OTA 均走 **SHA-256 校验 + ECDSA 验签**；可信公钥由编译期宏 `INKCLOCK_FIRMWARE_PUBLIC_KEY` 内置（见 `code/src/coresystem/config.h`），未配置则 **拒绝任何更新（fail-closed）**。
+- 模块开关：按硬件组合裁剪功能（`INKCLOCK_ENABLE_MODULE_REGISTRY`、`build_src_filter` 等），没有的模块不进固件。
 
-设备没有的模块，固件不编入对应驱动与功能。
+### 2. PHP 后端（`webserver_php/`）
 
-### 2. 编译与烧录固件
+- 原生 PHP + SQLite，Web 根目录为 `webserver_php/public/`（`public/index.php` 为前端控制器，`public/router.php` 可用于 PHP 内置服务器）。
+- 前端管理后台是一组静态页面（`public/*.html`）：登录/注册、设备、设备屏幕、消息、通知、分组、标签、固件、插件、用户、系统设置等。
+- 鉴权：JWT（HS256，恒定时间校验、强制 `exp`）+ 设备 API Key；白名单放行公开接口后统一强制校验。
+- 启动方式（本地开发）：
 
-```bash
+  ```bat
+  tools\php\php.exe -S 127.0.0.1:8080 -t webserver_php\public webserver_php\public\router.php
+  ```
+
+- 配置在 `webserver_php/.env`（参考 `.env.example`），首次启动自动建库（SQLite 位于 `webserver_php/db/`）。
+
+### 3. Worker 后端（`webserver_worker/`）
+
+- Cloudflare Workers + D1，TypeScript 实现，路由/鉴权/响应格式与 `docs/API_CONTRACT.md` 对齐，作为**多运行时方案**并行提供，不依赖 PHP。
+- 主要文件：`src/index.ts`（入口/中间件链）、`src/router.ts`、`src/middleware.ts`、`src/controllers/*`、`schema.sql`、`wrangler.toml`。
+- 常用命令（在 `webserver_worker/` 下）：
+
+  ```bat
+  npx tsc --noEmit                            :: 类型检查
+  npx tsc                                     :: 生成 dist/
+  npx wrangler d1 execute inkclock --local --file=./schema.sql
+  npx wrangler dev --local                      :: 本地运行
+  npx wrangler deploy                           :: 部署到 Cloudflare
+  ```
+
+- 端到端回归：仓库根目录执行 `python scripts\test_worker_e2e.py`（会自行拉起 `wrangler dev --local` 并跑完整鉴权/业务用例）。
+
+### 4. 硬件配置器（`hardware/`）
+
+浏览器直接打开 `hardware/hardware_selector.html`，勾选主板/屏幕/传感器等组件后，可得到对应硬件组合的配置清单与参考价格，用于确定固件应启用哪些模块与引脚配置（配置文件落在设备 SPIFFS 的 `/config/hardware.json`，首启读取）。
+
+### 5. 仿真与验证（`scripts/` + `docs/`）
+
+- 虚拟显示：固件侧虚拟显示驱动把 2bpp 帧缓冲经串口导出，主机侧脚本渲染成 PNG 并叠加系统字体文字，用于无实物验证界面。
+- Wokwi / QEMU 仿真环境与操作说明见 `docs/SIMULATION.md`、`docs/WOKWI_VSCODE_SETUP.md`、`docs/SIMULATOR_STRATEGY.md`。
+- 固件验证是三级判定：**L1 编译通过 / L2 启动断言通过 / L3 行为（帧缓冲/串口）符合预期**。
+
+---
+
+## 快速开始
+
+### 编译固件
+
+```bat
 cd code
-python -m platformio run -e esp32-wroom-32              # 编译
-python -m platformio run -e esp32-wroom-32 -t upload    # 烧录
+python -m platformio run -e esp32-wroom-32
+python -m platformio run -e nodemcuv2
 ```
 
-| 环境 | 芯片 | 用途 |
-|---|---|---|
-| `esp32-wroom-32` | ESP32-WROOM-32 | 主力目标 |
-| `esp32-c3-devkitc-02` | ESP32-C3 | 紧凑方案 |
-| `nodemcuv2` | ESP8266 | 低成本 |
-| `esp32-wokwi` | ESP32 | Wokwi 仿真（含 `-DINKCLOCK_BOOT_LOG`） |
-| `esp32-tft` | ESP32 | TFT_eSPI + ILI9341 |
-| `esp32-virt` | ESP32 | 虚拟显示（QEMU 免硬件出图） |
+仿真用环境：`esp32-virt`（虚拟显示）、`esp32-tft`（TFT 仿真）、`esp32-wokwi`（Wokwi 兼容镜像）。
 
-- 编译前在 `code/src/coresystem/config.h` 里把 `WEB_SERVER_URL` 设成你的服务端地址。
-- 显示驱动由 `DISPLAY_TYPE` 二选一：`EINK_42_INCH_HEMA`（GxEPD2 / GDEW042Z15）或
-  `DISPLAY_TFT_ILI9341`（TFT_eSPI）；`esp32-virt` 走内存虚拟显示。
-- 烧录时使用项目自带分区表 `code/partitions_inkclock.csv`（1.375 MB SPIFFS），
-  否则 `SPIFFS.begin()` 会返回 `ESP_ERR_NOT_FOUND`。
+### 烧录与配网
 
-### 3. 免硬件看界面（虚拟显示）
+1. 用 PlatformIO 烧录对应环境固件；
+2. 首次上电进入配网模式（AP 热点 / 串口），在网页里填写 WiFi 与后端地址；
+3. 设备启动后访问板载 Web 配置页（`http://<设备IP>/`）可查看状态、配置组件与触发固件检查。
 
-```bash
-cd code && python -m platformio run -e esp32-virt && cd ..
-python scripts/run_qemu.py esp32-virt 200   # QEMU 运行，帧缓冲经串口导出
-python scripts/render_vdisp.py              # 渲染成 temp/frames/frame_*.png
-```
+### 部署后端（二选一）
 
-文字由主机侧系统字体叠加渲染，中文可读、坐标准确，可直接核对布局。
-Wokwi 可视化仿真见 `scripts/sim_live.cmd` 与 [docs/SIMULATION.md](docs/SIMULATION.md)（需个人 token）。
+- PHP：把 `webserver_php/public/` 设为站点根目录，写好 `.env`，用 PHP 8 + SQLite 运行；
+- Worker：改好 `webserver_worker/wrangler.toml` 与 `.dev.vars`（JWT_SECRET / API_KEY 等），导入 `schema.sql` 后 `npx wrangler deploy`。
 
-### 4. 部署服务端
-
-**A. PHP + SQLite**（任何支持 PHP 8.3 的主机）
-
-```bash
-cd webserver_php
-php -S 0.0.0.0:8000 -t public
-```
-
-鉴权由 `ApiAuthMiddleware` 统一挂在 `public/index.php`，白名单放行公开接口；
-运维脚本位于 `webserver_php/tools/maintenance/`，强制仅命令行运行，Web 访问 403。
-
-**B. Cloudflare Workers + D1**（零运维）
-
-```bash
-cd webserver_worker
-npm install
-npm run typecheck
-npm run dev          # 本地
-npm run deploy       # 部署（wrangler.toml 已填 InkClock 的 inkclock 库 ID，部署到自己的 Cloudflare 账号时请换成自己的 D1 database_id）
-```
-
-> 线上实例：<https://ic.eoeoo.com>（Worker 自定义域名）。`GET /api/health` 返回
-> `{"success":true,"data":{"status":"healthy","database":"ok"}}`，`GET /api/status` 返回设备/消息计数。
-
-### 5. 设备首次上电
-
-1. 设备开启热点 `InkClock-XXXX`；
-2. 手机连热点，浏览器访问 `192.168.4.1`（设备本地面板，在未连服务端时也可用）；
-3. 配置 WiFi；设备连上服务端后，在管理后台注册设备，即可远程改配置、推固件。
+两套后端的接口契约一致，设备侧只需在后端地址中填写对应域名即可切换。
 
 ---
 
-## 验证
+## 文档索引
 
-```cmd
-scripts\verify.cmd              :: 六阶段全跑
-scripts\verify.cmd compile      :: 只跑编译
-scripts\verify.cmd backend      :: 只跑服务端
-```
-
-六个阶段：逻辑自测 → 交叉编译 → PHP 语法 → 服务端冒烟 → 前端内联 JS 语法 → 仿真启动断言。
-
-Worker 另有两层验证（需 Node）：
-
-```cmd
-cd webserver_worker && npm run typecheck
-python scripts\test_worker_e2e.py
-```
-
-本地工具（QEMU 等）不入库，首次检出后补齐：
-
-```cmd
-python scripts\setup_toolchain.py          :: 下载 QEMU（约 72 MB）
-python scripts\setup_toolchain.py --check  :: 只检查
-```
+| 文档 | 说明 |
+| --- | --- |
+| `docs/P0-P3_TASKS.md` | 产品化任务清单与依赖关系（P0 基线 → P1 质量 → P2 功能 → P3 发布） |
+| `docs/REQUIREMENTS_ALIGNMENT_REPORT.md` | 需求与实现对齐报告（含已处理/未落地条目） |
+| `doc/产品需求文档.md` | 产品需求文档 |
+| `docs/API_CONTRACT.md` | 两套后端与设备/前端的接口契约（权威） |
+| `docs/STATIC_AUDIT_REPORT.md` / `docs/CODE_REVIEW_2026-12.md` | 代码静态审计与审阅记录 |
+| `docs/BACKEND_OPTIONS.md` | PHP 与 Worker 两套后端的选择与差异 |
+| `docs/reviews/` | Worker / 固件 / PHP 的分模块代码审阅报告 |
+| `docs/SIMULATION.md` 等 | 仿真与验证说明 |
+| `readme.md` / `README_EN.md` | 中英文项目说明 |
 
 ---
 
-## 文档
+## 开发约定
 
-**用户与硬件**（`doc/`，中英双语）：[项目说明](doc/项目说明文档.md) · [产品需求](doc/产品需求文档.md) ·
-[DIY 制作](doc/DIY制作指南.md) · [硬件选型](doc/硬件物料选型指南.md) · [电路设计](doc/电路设计指南.md) ·
-[开发硬件](doc/开发硬件说明.md) · [驱动说明](doc/驱动程序说明.md) · [二次开发](doc/系统二次开发说明.md) ·
-[仿真环境](doc/模拟器和测试环境设置指南.md)
-
-**工程**（`docs/`）：[API 契约](docs/API_CONTRACT.md) · [后端选型](docs/BACKEND_OPTIONS.md) ·
-[任务清单](docs/P0-P3_TASKS.md) · [优化检查](docs/OPTIMIZATION_CHECKLIST.md) ·
-[需求对齐](docs/REQUIREMENTS_ALIGNMENT_REPORT.md) · [静态审计](docs/STATIC_AUDIT_REPORT.md) ·
-[仿真方案](docs/SIMULATOR_STRATEGY.md)
-
----
+- 源码文件统一 UTF-8；改动后必须通过对应检查：固件三环境编译（`esp32-wroom-32` / `esp32-virt` / `nodemcuv2`）、Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`、PHP `php -l`。
+- 不把 `credential / token / API key / password / 连接串` 等 secret 写入仓库任何文件；本地密钥放 `.dev.vars`、`.env`（均不入库）。
+- 文档描述必须与代码实测一致，旧结论与实际不符时直接改写。
+- 每次修复后同步更新本说明文档。
 
 ## 已知限制
 
-如实列出（2026-12-23 实测）：
-
-| 限制 | 说明 |
-|---|---|
-| 模块层（ModuleWrapper）未启用 | `INKCLOCK_ENABLE_MODULE_REGISTRY` 无定义，核心管理器走 DI 容器 + 全局实例装配。打开开关后链接可通过，但固件 1,835,436 B 超出 app 分区 1,769,472 B（103.7%），暂放不下 |
-| Flash 余量很小 | 实测 esp32-wroom-32 95.1%（1,683,200 B）、esp32-virt 94.3%（1,667,752 B）、nodemcuv2 89.6%（935,971 B）；两套显示驱动只能二选一 |
-| 13 个 `device-screen-*.html` 是静态设计预览页 | 12 个尺寸页 + `device-screen-ui.html` 切换页，数据写死、不调后端接口，按设计作为布局参考 |
-| 无实物硬件验证 | 只做了编译级验证与 QEMU 虚拟显示出图；真实墨水屏刷新、续航、启动耗时不包含在这套验证里 |
-| Wokwi 仿真需个人 token | 可选路径，免费额度受限；不依赖它也能用虚拟显示完成界面验证 |
-
----
-
-## 许可证
-
-[MIT](LICENSE)
+- ESP8266 不支持 ECDSA 验签与 PEM 根证书校验，涉及固件更新验签与 TLS 证书校验的路径在 ESP8266 上保持 **fail-closed**；
+- 插件动态加载在 ESP32 上不可行，Web 端插件新增/删除接口返回 `/plugins?error=unsupported`（在线数据源配置另行提供）；
+- 设备端未配置 `api.tls_ca_cert` 时 HTTPS 请求不校验证书（与历史行为兼容，日志会提示）。

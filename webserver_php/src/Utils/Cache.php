@@ -176,7 +176,7 @@ class Cache {
         }
         
         // 反序列化缓存数据
-        $cacheData = unserialize($data);
+        $cacheData = unserialize($data, ['allowed_classes' => false]);
         if ($cacheData === false) {
             $this->stats['misses']++;
             return null;
@@ -216,7 +216,7 @@ class Cache {
                 if (substr($data, 0, 2) === "x") {
                     $data = gzuncompress($data);
                 }
-                $cacheData = unserialize($data);
+                $cacheData = unserialize($data, ['allowed_classes' => false]);
                 if ($cacheData && isset($cacheData['tags']) && !empty($cacheData['tags'])) {
                     // 从标签映射中移除
                     foreach ($cacheData['tags'] as $tag) {
@@ -356,7 +356,7 @@ class Cache {
                     if (substr($data, 0, 2) === "x") {
                         $data = gzuncompress($data);
                     }
-                    $cacheData = unserialize($data);
+                    $cacheData = unserialize($data, ['allowed_classes' => false]);
                     if ($cacheData && time() > $cacheData['expire']) {
                         unlink($filePath);
                         $count++;

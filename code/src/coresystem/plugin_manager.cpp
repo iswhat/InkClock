@@ -123,17 +123,21 @@ bool PluginManager::reloadPlugin(const std::string& name) {
 }
 
 bool PluginManager::reloadAllPlugins() {
+    // 先拷贝插件名快照，再在锁外逐个调用 reloadPlugin()。
+    // 原实现在持锁状态下调用 reloadPlugin()，后者会再取同一把非递归锁 → ESP32 永久死锁。
+    std::vector<std::string> names;
     xSemaphoreTake(pluginMutex, portMAX_DELAY);
+    for (const auto& pair : plugins) {
+        names.push_back(pair.first);
+    }
+    xSemaphoreGive(pluginMutex);
     
     bool allSuccess = true;
-    for (const auto& pair : plugins) {
-        const std::string& name = pair.first;
+    for (const auto& name : names) {
         if (!reloadPlugin(name)) {
             allSuccess = false;
         }
     }
-    
-    xSemaphoreGive(pluginMutex);
     return allSuccess;
 }
 
@@ -355,6 +359,16 @@ bool PluginManager::canEnablePlugin(const std::string& pluginName) {
 }
 
 bool PluginManager::enablePluginWithDependencies(const std::string& pluginName) {
+    // 依赖环防护：限制递归深度，避免 A↔B 循环依赖导致无限递归
+    static thread_local int depDepth = 0;
+    if (depDepth >= 16) {
+        return false;
+    }
+    struct DepDepthGuard {
+        int* d;
+        DepDepthGuard(int* p) : d(p) { ++(*d); }
+        ~DepDepthGuard() { --(*d); }
+    } depGuard(&depDepth);
     auto it = plugins.find(pluginName);
     if (it == plugins.end()) {
         return false; // 插件不存在
@@ -384,6 +398,16 @@ bool PluginManager::enablePluginWithDependencies(const std::string& pluginName) 
 }
 
 bool PluginManager::disablePluginWithDependents(const std::string& pluginName) {
+    // 依赖环防护：限制递归深度，避免 A↔B 循环依赖导致无限递归
+    static thread_local int depDepth = 0;
+    if (depDepth >= 16) {
+        return false;
+    }
+    struct DepDepthGuard {
+        int* d;
+        DepDepthGuard(int* p) : d(p) { ++(*d); }
+        ~DepDepthGuard() { --(*d); }
+    } depGuard(&depDepth);
     auto it = plugins.find(pluginName);
     if (it == plugins.end()) {
         return false; // 插件不存在

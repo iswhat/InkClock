@@ -1,185 +1,129 @@
-# InkClock — E-paper Clock & Calendar
+# InkClock
 
-[中文](readme.md) · [Docs](docs/) · [API Contract](docs/API_CONTRACT.md)
+**A networked e-paper desktop information terminal.** It shows time, date, lunar calendar / Gan-Zhi, weather, stocks, daily quotes, messages and notifications on a 4.2" three-color e-paper (or TFT) display, and connects over WiFi to a server you control (PHP **or** Cloudflare Worker) for provisioning, remote configuration, message push and signed OTA firmware updates.
 
-A desk e-paper clock you can leave on forever: open firmware, self-hosted backend,
-composable hardware. ESP32 / ESP8266, with a 4.2" tri-color e-paper panel, an
-ILI9341 TFT, or an in-memory virtual display for hardware-free verification.
-Two backends implement the same API contract: PHP and Cloudflare Workers.
-
-> **Status**: firmware builds on three platforms (esp32-wroom-32 95.1% / esp32-virt 94.3% /
-> nodemcuv2 89.6% flash), PHP backend has 120 routes, Worker backend verified locally.
-> See [Known limitations](#known-limitations).
+The repository contains the whole production chain: **firmware → hardware configurator → two interchangeable backends → simulation & test scripts → tools and docs**.
 
 ---
 
-## What it does
+## Repository layout
 
-- **Display**: time / date / Chinese lunar calendar (sexagenary cycle, zodiac, almanac) /
-  weather / sensors / calendar / todos, laid out per screen size.
-- **Sensing**: auto-detect temperature, humidity, pressure, air quality, light and motion
-  sensors; missing hardware is skipped.
-- **Configuration**: Wi-Fi setup through the device's own portal (`192.168.4.1`) plus a
-  web admin backend (device groups, firmware push, messages, plugins).
-- **OTA**: ESP-IDF OTA + ECDSA signature check (ESP8266 fail-closed) + task watchdog +
-  SPIFFS config backup.
-- **No hardware needed to develop**: the virtual display driver streams the framebuffer
-  over serial and the host renders PNGs to check the real layout.
-
-## What it is made of
-
-| Part | Directory | Stack | Size (measured) |
-|---|---|---|---|
-| Firmware | `code/` | C++ / PlatformIO / Arduino | 200 files · 53k lines |
-| Backend A | `webserver_php/` | PHP 8.3 + SQLite | 71 PHP files · 17.8k lines · 120 routes · 17 controllers |
-| Backend B | `webserver_worker/` | TypeScript + Cloudflare Workers + D1 | 17 TS files · 3.3k lines · 18 tables |
-| Web frontend | `webserver_php/public/` | plain HTML/JS/CSS | 34 pages + 2 JS (incl. 13 static screen previews) |
-| Hardware configurator | `hardware/hardware_selector.html` + `tools/generate_firmware.py` | HTML / Python | browser picker + CLI wizard |
-| Simulation & checks | `scripts/` | Python / cmd | build, QEMU sim, PNG render, backend smoke, Worker E2E |
-| Docs | `doc/` (users/hardware), `docs/` (engineering) | Markdown | 18 + 11 files |
-
-**Why two backends**: one contract of 120 routes can run on any PHP 8.3 host, or inside
-Cloudflare's free tier with Workers. The frontend and firmware only switch the API base URL.
-See [docs/BACKEND_OPTIONS.md](docs/BACKEND_OPTIONS.md).
+| Path | Contents |
+| --- | --- |
+| `code/` | Device firmware (PlatformIO, C++ / Arduino, ESP32 primary + ESP8266 compatible) |
+| `webserver_php/` | PHP backend (SQLite, vanilla PHP, bundled admin web UI) |
+| `webserver_worker/` | Cloudflare Worker backend (TypeScript + D1, independent implementation of the same contract) |
+| `hardware/` | Hardware configurator (`hardware/hardware_selector.html` in any browser: pick parts → hardware config + price) |
+| `scripts/` | Simulation, build and regression scripts (virtual display renderer, Worker e2e test, …) |
+| `tools/` | Bundled helper tools (PHP runtime, cppcheck, …) |
+| `docs/` | Documentation (requirements, tasks, audits, simulation guides, review reports) |
+| `temp/` | Scratch scripts and logs (not tracked, safe to clean) |
 
 ---
 
-## How to use it
+## Components
 
-### 1. Pick hardware → generate the matching firmware
+### 1. Firmware (`code/`)
 
-- Open `hardware/hardware_selector.html` in a browser and tick your MCU, display and
-  sensors;
-- Or run `python tools/generate_firmware.py` for a CLI wizard that emits the minimal config
-  and build flags.
+- PlatformIO + Arduino framework; **ESP32** (main target) and **ESP8266** (compatible, some features degraded).
+- Displays: e-paper via `GxEPD2` (`GxEPD2_420c` 4.2" tri-color) and TFT via `TFT_eSPI` + `ILI9341`; both implement the same `IDisplayDriver` and share `display_manager` (selected at compile time).
+- Modules (`code/src/`): `coresystem/` (config with AES-256 WiFi credentials, event bus, storage, plugin scheduler, memory manager, logging, security utils), `application/` (network, API client, on-board web config server, firmware version check, display manager split into widgets/layout/alarm), `drivers/` (display, touch, climate, light, RTC, power), `plugins/` (clock, weather, stocks, messages…).
+- Firmware updates (TF card or OTA) require **SHA-256 + ECDSA signature**; the trusted public key is compiled in via `INKCLOCK_FIRMWARE_PUBLIC_KEY` (`code/src/coresystem/config.h`) and the device **refuses all updates when no key is configured (fail-closed)**.
+- Modules can be trimmed per hardware configuration (no module → no code/driver in the image).
 
-Modules your device does not have are not compiled in.
+### 2. PHP backend (`webserver_php/`)
 
-### 2. Build and flash firmware
+- Vanilla PHP + SQLite. Document root is `webserver_php/public/` (`public/index.php` front controller, `public/router.php` for the built-in server).
+- Admin UI is a set of static pages (`public/*.html`): login/register, devices, device screens, messages, notifications, groups, tags, firmware, plugins, users, system settings.
+- Auth: JWT (HS256, constant-time verification, `exp` mandatory) + per-device API keys; public endpoints are whitelisted explicitly, everything else is authenticated.
+- Run locally:
 
-```bash
+  ```bat
+  tools\php\php.exe -S 127.0.0.1:8080 -t webserver_php\public webserver_php\public\router.php
+  ```
+
+- Configuration lives in `webserver_php/.env` (see `.env.example`); the SQLite database is created on first start under `webserver_php/db/`.
+
+### 3. Worker backend (`webserver_worker/`)
+
+- Cloudflare Workers + D1 implemented in TypeScript; routes/auth/response format follow `docs/API_CONTRACT.md`. It is a **multi-runtime alternative** to PHP and runs independently.
+- Key files: `src/index.ts` (entry & middleware chain), `src/router.ts`, `src/middleware.ts`, `src/controllers/*`, `schema.sql`, `wrangler.toml`.
+- Commands (inside `webserver_worker/`):
+
+  ```bat
+  npx tsc --noEmit
+  npx tsc
+  npx wrangler d1 execute inkclock --local --file=./schema.sql
+  npx wrangler dev --local
+  npx wrangler deploy
+  ```
+
+- End-to-end regression from the repo root: `python scripts\test_worker_e2e.py` (spawns `wrangler dev --local` and exercises auth + business flows).
+
+### 4. Hardware configurator (`hardware/`)
+
+Open `hardware/hardware_selector.html` in a browser, tick mainboard / display / sensors and get the component list and reference price. The resulting combination determines which firmware modules and pin map are enabled (written to `/config/hardware.json` in the device's SPIFFS and read at first boot).
+
+### 5. Simulation & verification (`scripts/`, `docs/`)
+
+- Virtual display: a firmware-side driver exports a 2bpp frame buffer over serial; host scripts render it to PNG and overlay system-font text — UI verification without hardware.
+- Wokwi / QEMU setup: see `docs/SIMULATION.md`, `docs/WOKWI_VSCODE_SETUP.md`, `docs/SIMULATOR_STRATEGY.md`.
+- Firmware verification is three-level: **L1 compiles / L2 boot assertions pass / L3 behavior (frame buffer / serial) matches expectation**.
+
+---
+
+## Quick start
+
+### Build firmware
+
+```bat
 cd code
-python -m platformio run -e esp32-wroom-32              # build
-python -m platformio run -e esp32-wroom-32 -t upload    # flash
+python -m platformio run -e esp32-wroom-32
+python -m platformio run -e nodemcuv2
 ```
 
-| Environment | Chip | Purpose |
-|---|---|---|
-| `esp32-wroom-32` | ESP32-WROOM-32 | primary target |
-| `esp32-c3-devkitc-02` | ESP32-C3 | compact option |
-| `nodemcuv2` | ESP8266 | low cost |
-| `esp32-wokwi` | ESP32 | Wokwi simulation (`-DINKCLOCK_BOOT_LOG`) |
-| `esp32-tft` | ESP32 | TFT_eSPI + ILI9341 |
-| `esp32-virt` | ESP32 | virtual display (QEMU, hardware-free PNGs) |
+Simulation environments: `esp32-virt` (virtual display), `esp32-tft` (TFT), `esp32-wokwi` (Wokwi-compatible image).
 
-- Set `WEB_SERVER_URL` in `code/src/coresystem/config.h` before flashing.
-- Display driver is chosen via `DISPLAY_TYPE`: `EINK_42_INCH_HEMA` (GxEPD2 / GDEW042Z15)
-  or `DISPLAY_TFT_ILI9341` (TFT_eSPI); `esp32-virt` uses the in-memory virtual display.
-- Flash with the bundled partition table `code/partitions_inkclock.csv` (1.375 MB SPIFFS),
-  otherwise `SPIFFS.begin()` returns `ESP_ERR_NOT_FOUND`.
+### Flash & provision
 
-### 3. See the UI without hardware
+1. Flash the matching PlatformIO environment;
+2. On first boot the device enters provisioning (AP hotspot / serial): enter WiFi credentials and backend URL;
+3. The on-board web config page (`http://<device-ip>/`) shows status, lets you configure modules and trigger firmware checks.
 
-```bash
-cd code && python -m platformio run -e esp32-virt && cd ..
-python scripts/run_qemu.py esp32-virt 200   # QEMU run, framebuffer over serial
-python scripts/render_vdisp.py              # renders temp/frames/frame_*.png
-```
+### Deploy a backend (pick one)
 
-Text is drawn with host system fonts (readable Chinese, accurate positions), so the PNGs
-can be used to verify the layout. Wokwi visual simulation: `scripts/sim_live.cmd` and
-[docs/SIMULATION.md](docs/SIMULATION.md) (needs a personal token).
+- PHP: point the site root at `webserver_php/public/`, fill `.env`, run PHP 8 + SQLite;
+- Worker: configure `webserver_worker/wrangler.toml` and `.dev.vars` (JWT_SECRET / API_KEY …), import `schema.sql`, then `npx wrangler deploy`.
 
-### 4. Deploy a backend
-
-**A. PHP + SQLite** (any PHP 8.3 host)
-
-```bash
-cd webserver_php
-php -S 0.0.0.0:8000 -t public
-```
-
-Auth is enforced centrally by `ApiAuthMiddleware` mounted in `public/index.php`, with a
-whitelist for public endpoints. Maintenance scripts live in
-`webserver_php/tools/maintenance/` and refuse web access (403).
-
-**B. Cloudflare Workers + D1** (zero-ops)
-
-```bash
-cd webserver_worker
-npm install
-npm run typecheck
-npm run dev          # local
-npm run deploy       # deploy (wrangler.toml ships the InkClock D1 ID; swap in your own database_id for your account)
-```
-
-> Live instance: <https://ic.eoeoo.com> (Worker Custom Domain). `GET /api/health` returns
-> `{"success":true,"data":{"status":"healthy","database":"ok"}}`; `GET /api/status` returns counters.
-
-### 5. First boot
-
-1. The device starts an AP named `InkClock-XXXX`;
-2. Join it and open `192.168.4.1` (the on-device panel works without any backend);
-3. Configure Wi-Fi; once the device reaches the backend, register it in the admin site to
-   manage configs and push firmware remotely.
+Both backends share the same API contract; switching is just a URL change on the device.
 
 ---
 
-## Verification
+## Documentation index
 
-```cmd
-scripts\verify.cmd              :: all six stages
-scripts\verify.cmd compile      :: build only
-scripts\verify.cmd backend      :: backend only
-```
-
-Stages: logic self-test → cross-compile → PHP syntax → backend smoke → inline JS syntax →
-simulation boot assertions.
-
-Worker has two extra checks (Node required):
-
-```cmd
-cd webserver_worker && npm run typecheck
-python scripts\test_worker_e2e.py
-```
-
-Local tool binaries are not committed (cold checkout used to be 238 MB). Fetch on demand:
-
-```cmd
-python scripts\setup_toolchain.py          :: downloads QEMU (~72 MB)
-python scripts\setup_toolchain.py --check
-```
+| Document | Purpose |
+| --- | --- |
+| `docs/P0-P3_TASKS.md` | Productization task list and dependencies (P0 baseline → P1 quality → P2 features → P3 release) |
+| `docs/REQUIREMENTS_ALIGNMENT_REPORT.md` | Requirements vs implementation alignment report |
+| `doc/产品需求文档.md` | Product requirements document (Chinese) |
+| `docs/API_CONTRACT.md` | Authoritative API contract for both backends |
+| `docs/STATIC_AUDIT_REPORT.md`, `docs/CODE_REVIEW_2026-12.md` | Static audit and code review records |
+| `docs/BACKEND_OPTIONS.md` | Choosing between PHP and Worker backends |
+| `docs/reviews/` | Per-module review reports (Worker / firmware / PHP) |
+| `docs/SIMULATION.md` etc. | Simulation and verification guides |
+| `readme.md` / `README_EN.md` | Chinese / English README |
 
 ---
 
-## Documentation
+## Development conventions
 
-**Users & hardware** (`doc/`, bilingual): project description, product requirements, DIY
-build guide, hardware selection, circuit design, dev hardware, drivers, secondary
-development, simulator setup.
-
-**Engineering** (`docs/`): [API contract](docs/API_CONTRACT.md) ·
-[backend options](docs/BACKEND_OPTIONS.md) · [task list](docs/P0-P3_TASKS.md) ·
-[optimization checklist](docs/OPTIMIZATION_CHECKLIST.md) ·
-[requirements alignment](docs/REQUIREMENTS_ALIGNMENT_REPORT.md) ·
-[static audit](docs/STATIC_AUDIT_REPORT.md) · [simulation strategy](docs/SIMULATOR_STRATEGY.md)
-
----
+- All sources are UTF-8. Every change must pass: firmware builds for `esp32-wroom-32` / `esp32-virt` / `nodemcuv2`; Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`; PHP `php -l`.
+- Never commit secrets (credentials, tokens, API keys, passwords, connection strings). Local secrets go to `.dev.vars` / `.env`, both untracked.
+- Documentation must match the actual code; rewrite stale statements instead of keeping them.
+- Update the READMEs whenever a change affects behavior or usage.
 
 ## Known limitations
 
-Honest list (measured 2026-12-23):
-
-| Limitation | Notes |
-|---|---|
-| Module layer (ModuleWrapper) disabled | `INKCLOCK_ENABLE_MODULE_REGISTRY` is undefined; core managers are wired through the DI container + global instances. Enabling it links, but the image is 1,835,436 B vs the 1,769,472 B app partition (103.7%), so it stays off |
-| Very small flash headroom | Measured: esp32-wroom-32 95.1% (1,683,200 B), esp32-virt 94.3% (1,667,752 B), nodemcuv2 89.6% (935,971 B); the two display drivers cannot coexist |
-| 13 `device-screen-*.html` are static design previews | 12 per-size mockups + `device-screen-ui.html` switcher; hardcoded data, no API calls — kept as layout references by design |
-| No physical hardware verification | Only compile-level checks and QEMU virtual-display PNGs; real e-paper refresh, battery life and boot time are not covered |
-| Wokwi sim needs a personal token | Optional; the virtual display path needs no token |
-
----
-
-## License
-
-[MIT](LICENSE)
+- ESP8266 has no ECDSA verification and no PEM root-CA API; firmware signature verification and TLS certificate validation are **fail-closed** on ESP8266.
+- Dynamic plugin loading is not feasible on ESP32; Web plugin create/delete endpoints return `/plugins?error=unsupported` (online data-source configuration is provided separately).
+- HTTPS requests skip certificate validation unless `api.tls_ca_cert` is configured (kept for backward compatibility, logged).

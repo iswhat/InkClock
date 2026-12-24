@@ -15,6 +15,7 @@
 #include "application/message_manager.h"
 #include "application/api_manager.h"
 #include "coresystem/dependency_injection.h"
+#include "coresystem/config_manager.h"
 
 
 // WebServer配置
@@ -89,9 +90,20 @@ void WebClient::init() {
     DEBUG_PRINTLN("未找到设备ID，将进行注册");
   }
   
-  // 允许不安全连接（用于测试，生产环境应使用证书验证）
+  // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则校验服务器证书，
+  // 否则退回 setInsecure（兼容历史行为）。
   #if PLATFORM_ESP32 || PLATFORM_ESP8266
+  String caCert = CONFIG_GET_STRING("api.tls_ca_cert", "");
+  #if PLATFORM_ESP32
+  if (caCert.length() > 0) {
+    client.setCACert(caCert.c_str());
+  } else {
+    client.setInsecure();
+  }
+  #else
+  // ESP8266 BearSSL 无 setCACert 接口
   client.setInsecure();
+  #endif
   #endif
   
   DEBUG_PRINTLN("Web客户端初始化完成");

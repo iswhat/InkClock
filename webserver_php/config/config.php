@@ -97,14 +97,14 @@ $config = array(
 // 生成设备唯一标识
 if (!function_exists('generateDeviceId')) {
     function generateDeviceId() {
-        return md5(uniqid(rand(), true));
+        return bin2hex(random_bytes(16));
     }
 }
 
 // 生成消息唯一标识
 if (!function_exists('generateMessageId')) {
     function generateMessageId() {
-        return md5(uniqid(rand(), true));
+        return bin2hex(random_bytes(16));
     }
 }
 

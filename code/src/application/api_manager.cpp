@@ -85,8 +85,27 @@ void APIManager::init() {
     httpClient = new HTTPClient();
     #endif
     
-    // 配置客户端
-    wifiClient->setInsecure(); // 禁用证书验证
+    // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则启用证书校验；
+    // 未配置时退回 setInsecure（兼容历史行为，日志中明示）。
+    caCertPem = CONFIG_GET_STRING("api.tls_ca_cert", "");
+    #if PLATFORM_ESP32
+    if (caCertPem.length() > 0) {
+        wifiClient->setCACert(caCertPem.c_str());
+        verifyCertificate = true;
+        DEBUG_PRINTLN("API TLS: 使用配置的根证书校验服务器");
+    } else {
+        wifiClient->setInsecure();
+        verifyCertificate = false;
+        DEBUG_PRINTLN("API TLS: 未配置 api.tls_ca_cert，跳过证书校验");
+    }
+    #else
+    // ESP8266 BearSSL 只提供 setTrustAnchors(X509List*)/setFingerprint，没有 setCACert
+    wifiClient->setInsecure();
+    verifyCertificate = false;
+    if (caCertPem.length() > 0) {
+        DEBUG_PRINTLN("API TLS: ESP8266 不支持 PEM 根证书，忽略 api.tls_ca_cert");
+    }
+    #endif
     
     // 从配置文件读取缓存配置
     defaultCacheTime = CONFIG_GET_INT("api.cache_time", 3600000); // 默认1小时
@@ -515,15 +534,24 @@ void APIManager::setProxy(const String& proxyHost, uint16_t proxyPort) {
 }
 
 void APIManager::setCertificateVerify(bool verify) {
-    this->verifyCertificate = verify;
-    
     #if PLATFORM_ESP32 || PLATFORM_ESP8266
     if (!verify) {
+        this->verifyCertificate = false;
         wifiClient->setInsecure(); // 禁用证书验证
         DEBUG_PRINTLN("禁用证书验证");
     } else {
-        DEBUG_PRINTLN("启用证书验证");
-        // 启用证书验证时不需要调用setInsecure()，这是默认行为
+        #if PLATFORM_ESP32
+        if (caCertPem.length() > 0) {
+            this->verifyCertificate = true;
+            wifiClient->setCACert(caCertPem.c_str());
+            DEBUG_PRINTLN("启用证书验证");
+            return;
+        }
+        #endif
+        // 没有根证书时无法真正校验，拒绝伪启用
+        this->verifyCertificate = false;
+        wifiClient->setInsecure();
+        DEBUG_PRINTLN("未配置 api.tls_ca_cert，无法启用证书校验，保持不校验");
     }
     #endif
 }

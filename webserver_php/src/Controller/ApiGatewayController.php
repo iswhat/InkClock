@@ -1126,20 +1126,37 @@ private function initJwtConfig() {
                 return null;
             }
             
-            // 解码头部和载荷 | Decode header and payload
-            $header = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[0])), true);
-            $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
-            
-            // 检查签名 | Verify signature
-            $signature = hash_hmac('sha256', $parts[0] . '.' . $parts[1], $this->jwtSecret, true);
-            $encodedSignature = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($signature));
-            
-            if ($encodedSignature !== $parts[2]) {
+            // base64url 解码（补足 padding）| base64url decode with padding
+            $b64url = function ($seg) {
+                $seg = strtr((string)$seg, '-_', '+/');
+                $pad = strlen($seg) % 4;
+                if ($pad) {
+                    $seg .= str_repeat('=', 4 - $pad);
+                }
+                $raw = base64_decode($seg, true);
+                return $raw === false ? null : json_decode($raw, true);
+            };
+            $header = $b64url($parts[0]);
+            $payload = $b64url($parts[1]);
+            if (!is_array($header) || !is_array($payload)) {
                 return null;
             }
             
-            // 检查过期时间 | Check expiration time
-            if (isset($payload['exp']) && time() > $payload['exp']) {
+            // 仅接受 HS256，拒绝 alg=none 等降级 | only HS256 accepted
+            if (strtoupper((string)($header['alg'] ?? '')) !== 'HS256') {
+                return null;
+            }
+            
+            // 检查签名（恒定时间比较）| Verify signature in constant time
+            $signature = hash_hmac('sha256', $parts[0] . '.' . $parts[1], $this->jwtSecret, true);
+            $encodedSignature = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($signature));
+            
+            if (!hash_equals($encodedSignature, (string)$parts[2])) {
+                return null;
+            }
+            
+            // 必须携带过期时间，缺失即视为无效 | exp is mandatory
+            if (!isset($payload['exp']) || time() > (int)$payload['exp']) {
                 return null;
             }
             

@@ -438,8 +438,9 @@ public:
       sub.handler(type, data);
     }
     
-    // 处理队列中的事件
-    while (true) {
+    // 处理队列中的事件（单次最多处理 32 个，避免 handler 继续发布导致死循环）
+    int drained = 0;
+    while (drained++ < 32) {
       std::pair<EventType, std::shared_ptr<EventData>> event;
       bool hasEvent = false;
       
@@ -525,8 +526,9 @@ public:
       xSemaphoreTake(eventMutex, portMAX_DELAY);
     }
     
-    for (auto& pair : subscriptionsMap) {
-      auto& subs = pair.second;
+    // 使用迭代器循环：不能在 range-for 中 erase（迭代器失效 UB）
+    for (auto itMap = subscriptionsMap.begin(); itMap != subscriptionsMap.end();) {
+      auto& subs = itMap->second;
       subs.erase(std::remove_if(subs.begin(), subs.end(), 
         [moduleName](const EventSubscription& sub) {
           return strcmp(sub.moduleName, moduleName) == 0;
@@ -534,7 +536,9 @@ public:
       
       // 如果该事件类型没有订阅者了，从映射中移除
       if (subs.empty()) {
-        subscriptionsMap.erase(pair.first);
+        itMap = subscriptionsMap.erase(itMap);
+      } else {
+        ++itMap;
       }
     }
     
