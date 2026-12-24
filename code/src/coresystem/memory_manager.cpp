@@ -106,10 +106,8 @@ void* MemoryManager::allocateFromPool(void* poolPtr, size_t size, const char* fi
       allocation.time = platformGetMillis();
       allocations.push_back(allocation);
       
-      // 定期优化内存使用
-      if (allocations.size() % 10 == 0) {
-        optimizeMemoryUsage();
-      }
+      // 注意：这里不能调用 optimizeMemoryUsage() —— 当前已持有非递归锁，
+      // 且优化流程会改动 memoryPools 导致迭代器失效。优化由外部低优先级任务触发。
       
       UNLOCK_MEMORY();
       return ptr;
@@ -128,6 +126,23 @@ void MemoryManager::freeToPool(void* poolPtr, void* ptr) {
     if (pool.pool == poolPtr) {
       // 检查 ptr 是否属于该内存池
       if (ptr >= pool.pool && ptr < (uint8_t*)pool.pool + (pool.blockSize * pool.blockCount)) {
+        // 必须正好落在块起始地址上
+        if (((uint8_t*)ptr - (uint8_t*)pool.pool) % pool.blockSize != 0) {
+          UNLOCK_MEMORY();
+          return;
+        }
+        // 重复释放检查
+        for (size_t i = 0; i < pool.freeBlocks; i++) {
+          if (pool.freeList[i] == ptr) {
+            UNLOCK_MEMORY();
+            return;
+          }
+        }
+        // 空闲表已满（不应发生，防御性检查避免越界写）
+        if (pool.freeBlocks >= pool.blockCount) {
+          UNLOCK_MEMORY();
+          return;
+        }
         pool.freeList[pool.freeBlocks++] = ptr;
         
         // 移除内存分配记录
@@ -292,6 +307,7 @@ void MemoryManager::clearAllMemoryPools() {
 void* MemoryManager::allocate(size_t size, const char* file, int line) {
   void* ptr = malloc(size);
   if (ptr) {
+    LOCK_MEMORY();
     totalAllocatedMemory += size;
     if (totalAllocatedMemory > peakAllocatedMemory) {
       peakAllocatedMemory = totalAllocatedMemory;
@@ -305,6 +321,7 @@ void* MemoryManager::allocate(size_t size, const char* file, int line) {
     allocation.line = line;
     allocation.time = platformGetMillis();
     allocations.push_back(allocation);
+    UNLOCK_MEMORY();
   }
   return ptr;
 }
@@ -316,7 +333,33 @@ void* MemoryManager::allocate(size_t size) {
 
 // 直接释放内存
 void MemoryManager::free(void* ptr) {
-  if (ptr) {
+  if (!ptr) return;
+  LOCK_MEMORY();
+  bool isPoolPointer = false;
+  for (auto& pool : memoryPools) {
+    if (ptr >= pool.pool && ptr < (uint8_t*)pool.pool + (pool.blockSize * pool.blockCount)) {
+      isPoolPointer = true;
+      size_t offset = (size_t)((uint8_t*)ptr - (uint8_t*)pool.pool);
+      if (offset % pool.blockSize == 0 && pool.freeBlocks < pool.blockCount) {
+        bool dup = false;
+        for (size_t i = 0; i < pool.freeBlocks; i++) {
+          if (pool.freeList[i] == ptr) { dup = true; break; }
+        }
+        if (!dup) {
+          pool.freeList[pool.freeBlocks++] = ptr;
+          for (auto it = allocations.begin(); it != allocations.end(); ++it) {
+            if (it->ptr == ptr) {
+              totalAllocatedMemory -= it->size;
+              allocations.erase(it);
+              break;
+            }
+          }
+        }
+      }
+      break;
+    }
+  }
+  if (!isPoolPointer) {
     // 移除内存分配记录
     for (auto it = allocations.begin(); it != allocations.end(); ++it) {
       if (it->ptr == ptr) {
@@ -325,6 +368,10 @@ void MemoryManager::free(void* ptr) {
         break;
       }
     }
+  }
+  UNLOCK_MEMORY();
+  // 池内指针只还回所属池，绝不对其调用 ::free
+  if (!isPoolPointer) {
     ::free(ptr);
   }
 }
@@ -402,8 +449,7 @@ void MemoryManager::checkMemoryWarning() {
   size_t usagePercentage = (usedMemory * 100) / totalMemory;
   if (usagePercentage >= memoryWarningThreshold) {
     Serial.printf("[MemoryManager] Memory warning: %zu%% usage\n", usagePercentage);
-    // 可以在这里触发内存紧急清理
-    optimizeMemoryUsage();
+    // 只告警，不再回调 optimizeMemoryUsage()（否则与 optimizeMemoryUsage 互相递归）
   }
 }
 
@@ -445,8 +491,8 @@ void MemoryManager::defragmentMemory() {
     #endif
   #endif
   
-  // 清理未使用的内存池
-  optimizeMemoryUsage();
+  // 注意：这里只做本层工作，不再回调 optimizeMemoryUsage()
+  // （optimizeMemoryUsage -> defragmentMemory 单向调用，避免无限递归）
   
   // 打印内存碎片整理结果
   size_t totalMemory, usedMemory, peakMemory, freeMemory;

@@ -427,8 +427,8 @@ bool FirmwareManager::checkTFValidity() {
     return false;
   }
   
-  // 验证固件SHA-256哈希值
-  #ifdef ESP32
+  // 验证固件SHA-256哈希值与签名：所有平台统一校验，不再按平台跳过。
+  // 平台不支持校验时 verifyFirmware* 自身返回 false（fail-closed），调用方统一拒绝安装。
   if (!verifyFirmwareHash(firmwareFile, expectedHash)) {
     firmwareFile.close();
     logUpdateStatus("Firmware hash verification failed", ERROR_HASH_MISMATCH);
@@ -441,10 +441,6 @@ bool FirmwareManager::checkTFValidity() {
     logUpdateStatus("Firmware signature verification failed", ERROR_SIGNATURE_MISMATCH);
     return false;
   }
-  #elif ESP8266
-  // ESP8266不支持SHA256验证，直接跳过
-  logUpdateStatus("ESP8266 does not support firmware verification, skipping");
-  #endif
   
   firmwareFile.close();
   
@@ -1184,23 +1180,23 @@ bool FirmwareManager::verifyFirmwareSignature(File &file, const String &signatur
 #endif
 
 bool FirmwareManager::getFirmwareSignatureInfo(const JsonObject &jsonDoc, String &signature, String &publicKey) {
-  // 从JSON文档中获取固件签名和公钥信息
+  // 签名来自固件说明 JSON（可被篡改，必须由可信公钥验证）；
+  // 公钥绝不再取自 JSON —— 只使用编译期内置的可信公钥（fail-closed）。
   JsonVariant sigVar = jsonDoc["signature"];
-  JsonVariant pubKeyVar = jsonDoc["public_key"];
-  
-  if (sigVar.isNull() || pubKeyVar.isNull()) {
-    logUpdateStatus("Firmware info missing signature or public_key field");
+  if (sigVar.isNull()) {
+    logUpdateStatus("Firmware info missing signature field");
     return false;
   }
-  
   signature = sigVar.as<String>();
-  publicKey = pubKeyVar.as<String>();
-  
-  if (signature.isEmpty() || publicKey.isEmpty()) {
-    logUpdateStatus("Firmware signature or public key is empty");
+  if (signature.isEmpty()) {
+    logUpdateStatus("Firmware signature is empty");
     return false;
   }
-  
+  publicKey = String(INKCLOCK_FIRMWARE_PUBLIC_KEY);
+  if (publicKey.isEmpty()) {
+    logUpdateStatus("No trusted firmware public key built in; refusing update");
+    return false;
+  }
   logUpdateStatus("Firmware signature info retrieved successfully");
   return true;
 }

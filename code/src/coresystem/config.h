@@ -478,3 +478,12 @@ typedef enum {
 #endif
 
 #endif // CONFIG_H
+// ---------------------------------------------------------------------------
+// 固件更新验签公钥（PEM 格式，ECDSA P-256）。
+// 默认留空 = 未配置可信公钥，设备将拒绝所有 TF/OTA 固件更新（fail-closed）。
+// 发布固件时在 platformio.ini 的 build_flags 里用
+//   -DINKCLOCK_FIRMWARE_PUBLIC_KEY='"-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"'
+// 或直接在本文件填写生成的公钥 PEM 字符串（注意换行写成 \n）。
+#ifndef INKCLOCK_FIRMWARE_PUBLIC_KEY
+#define INKCLOCK_FIRMWARE_PUBLIC_KEY ""
+#endif

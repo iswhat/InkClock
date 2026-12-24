@@ -95,7 +95,7 @@ void ConfigItem::resetToDefault() {
 // ConfigManager 构造函数
 ConfigManager::ConfigManager() : initialized(false) {
     #if PLATFORM_ESP32
-    configMutex = xSemaphoreCreateMutex();
+    configMutex = xSemaphoreCreateRecursiveMutex();
     #elif PLATFORM_ESP8266
     // ESP8266不支持FreeRTOS互斥量，使用空指针
     configMutex = nullptr;
@@ -123,14 +123,14 @@ bool ConfigManager::init() {
     }
     
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     // 注册默认的RAM存储后端
     auto ramStorage = std::make_shared<RAMConfigStorage>();
     if (!registerStorageBackend(ramStorage)) {
         if (configMutex) {
-            xSemaphoreGive(configMutex);
+            xSemaphoreGiveRecursive(configMutex);
         }
         return false;
     }
@@ -152,7 +152,7 @@ bool ConfigManager::init() {
         // 如果自动选择失败，使用RAM作为 fallback
         if (!setActiveStorage(STORAGE_TYPE_RAM)) {
             if (configMutex) {
-                xSemaphoreGive(configMutex);
+                xSemaphoreGiveRecursive(configMutex);
             }
             return false;
         }
@@ -167,7 +167,7 @@ bool ConfigManager::init() {
     initialized = true;
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return true;
@@ -308,13 +308,13 @@ bool ConfigManager::registerStorageBackend(std::shared_ptr<IConfigStorage> stora
     }
     
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     storageBackends.push_back(storage);
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return true;
@@ -323,13 +323,13 @@ bool ConfigManager::registerStorageBackend(std::shared_ptr<IConfigStorage> stora
 // 设置存储后端优先级
 void ConfigManager::setStoragePriority(const std::vector<ConfigStorageType>& priority) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     storagePriority = priority;
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
 }
 
@@ -341,7 +341,7 @@ std::vector<ConfigStorageType> ConfigManager::getStoragePriority() const {
 // 自动选择最佳存储后端
 bool ConfigManager::selectBestStorageBackend() {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     // 按照优先级顺序尝试选择存储后端
@@ -354,7 +354,7 @@ bool ConfigManager::selectBestStorageBackend() {
                     Serial.printf("[CONFIG] Selected storage backend: %d\n", type);
                     
                     if (configMutex) {
-                        xSemaphoreGive(configMutex);
+                        xSemaphoreGiveRecursive(configMutex);
                     }
                     return true;
                 }
@@ -363,7 +363,7 @@ bool ConfigManager::selectBestStorageBackend() {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return false;
@@ -372,7 +372,7 @@ bool ConfigManager::selectBestStorageBackend() {
 // 设置活动存储后端
 bool ConfigManager::setActiveStorage(ConfigStorageType type) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     for (const auto& storage : storageBackends) {
@@ -381,14 +381,14 @@ bool ConfigManager::setActiveStorage(ConfigStorageType type) {
             Serial.printf("[CONFIG] Set active storage backend: %d\n", type);
             
             if (configMutex) {
-                xSemaphoreGive(configMutex);
+                xSemaphoreGiveRecursive(configMutex);
             }
             return true;
         }
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return false;
@@ -405,12 +405,12 @@ bool ConfigManager::registerConfigItem(
     const String& validationPattern
 ) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     if (configItems.find(key) != configItems.end()) {
         if (configMutex) {
-            xSemaphoreGive(configMutex);
+            xSemaphoreGiveRecursive(configMutex);
         }
         return false;
     }
@@ -442,7 +442,7 @@ bool ConfigManager::registerConfigItem(
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return true;
@@ -451,7 +451,7 @@ bool ConfigManager::registerConfigItem(
 // 获取配置值
 String ConfigManager::getString(const String& key, const String& defaultValue) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
@@ -461,7 +461,7 @@ String ConfigManager::getString(const String& key, const String& defaultValue) {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -469,7 +469,7 @@ String ConfigManager::getString(const String& key, const String& defaultValue) {
 
 int ConfigManager::getInt(const String& key, int defaultValue) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
@@ -479,7 +479,7 @@ int ConfigManager::getInt(const String& key, int defaultValue) {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -487,7 +487,7 @@ int ConfigManager::getInt(const String& key, int defaultValue) {
 
 float ConfigManager::getFloat(const String& key, float defaultValue) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
@@ -497,7 +497,7 @@ float ConfigManager::getFloat(const String& key, float defaultValue) {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -505,7 +505,7 @@ float ConfigManager::getFloat(const String& key, float defaultValue) {
 
 bool ConfigManager::getBool(const String& key, bool defaultValue) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
@@ -516,7 +516,7 @@ bool ConfigManager::getBool(const String& key, bool defaultValue) {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -525,13 +525,13 @@ bool ConfigManager::getBool(const String& key, bool defaultValue) {
 // 设置配置值
 bool ConfigManager::setString(const String& key, const String& value, ConfigLevel level) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
     if (it == configItems.end()) {
         if (configMutex) {
-            xSemaphoreGive(configMutex);
+            xSemaphoreGiveRecursive(configMutex);
         }
         return false;
     }
@@ -539,7 +539,7 @@ bool ConfigManager::setString(const String& key, const String& value, ConfigLeve
     auto configItem = it->second;
     if (!configItem->setValue(value)) {
         if (configMutex) {
-            xSemaphoreGive(configMutex);
+            xSemaphoreGiveRecursive(configMutex);
         }
         return false;
     }
@@ -549,7 +549,7 @@ bool ConfigManager::setString(const String& key, const String& value, ConfigLeve
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return true;
@@ -570,13 +570,13 @@ bool ConfigManager::setBool(const String& key, bool value, ConfigLevel level) {
 // 检查配置项是否存在
 bool ConfigManager::hasConfig(const String& key) const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     bool result = configItems.find(key) != configItems.end();
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -585,7 +585,7 @@ bool ConfigManager::hasConfig(const String& key) const {
 // 获取配置项信息
 std::shared_ptr<ConfigItem> ConfigManager::getConfigItem(const String& key) const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     auto it = configItems.find(key);
@@ -595,7 +595,7 @@ std::shared_ptr<ConfigItem> ConfigManager::getConfigItem(const String& key) cons
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -604,7 +604,7 @@ std::shared_ptr<ConfigItem> ConfigManager::getConfigItem(const String& key) cons
 // 获取所有配置项
 std::vector<std::shared_ptr<ConfigItem>> ConfigManager::getAllConfigItems() const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     std::vector<std::shared_ptr<ConfigItem>> items;
@@ -613,7 +613,7 @@ std::vector<std::shared_ptr<ConfigItem>> ConfigManager::getAllConfigItems() cons
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return items;
@@ -621,7 +621,7 @@ std::vector<std::shared_ptr<ConfigItem>> ConfigManager::getAllConfigItems() cons
 
 std::vector<std::shared_ptr<ConfigItem>> ConfigManager::getConfigItemsByLevel(ConfigLevel level) const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     std::vector<std::shared_ptr<ConfigItem>> items;
@@ -632,7 +632,7 @@ std::vector<std::shared_ptr<ConfigItem>> ConfigManager::getConfigItemsByLevel(Co
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return items;
@@ -645,7 +645,7 @@ bool ConfigManager::loadConfig() {
     }
     
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     bool success = true;
@@ -662,7 +662,7 @@ bool ConfigManager::loadConfig() {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return success;
@@ -675,7 +675,7 @@ bool ConfigManager::saveConfig() {
     }
     
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     bool success = true;
@@ -689,7 +689,7 @@ bool ConfigManager::saveConfig() {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return success;
@@ -698,7 +698,7 @@ bool ConfigManager::saveConfig() {
 // 重置配置
 bool ConfigManager::resetConfig(ConfigLevel level) {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     bool success = true;
@@ -716,7 +716,7 @@ bool ConfigManager::resetConfig(ConfigLevel level) {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return success;
@@ -848,7 +848,7 @@ bool ConfigManager::restoreConfig(const String& backupPath) {
 // 验证所有配置
 bool ConfigManager::validateAllConfig() const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     bool result = true;
@@ -860,7 +860,7 @@ bool ConfigManager::validateAllConfig() const {
     }
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -869,7 +869,7 @@ bool ConfigManager::validateAllConfig() const {
 // 导出配置为JSON
 String ConfigManager::exportConfigToJson() const {
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
     
     String result = "{";
@@ -892,7 +892,7 @@ String ConfigManager::exportConfigToJson() const {
     result += "}";
     
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
     
     return result;
@@ -915,7 +915,7 @@ bool ConfigManager::importConfigFromJson(const String& json) {
     }
 
     if (configMutex) {
-        xSemaphoreTake(configMutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(configMutex, portMAX_DELAY);
     }
 
     int applied = 0;
@@ -961,7 +961,7 @@ bool ConfigManager::importConfigFromJson(const String& json) {
     }
 
     if (configMutex) {
-        xSemaphoreGive(configMutex);
+        xSemaphoreGiveRecursive(configMutex);
     }
 
     Serial.printf("[CONFIG] Imported %d items (skipped %d)\n", applied, skipped);

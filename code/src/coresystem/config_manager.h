@@ -18,6 +18,10 @@ typedef void* SemaphoreHandle_t;
 #define xSemaphoreTake(mutex, delay) (void)mutex
 #define xSemaphoreGive(mutex) (void)mutex
 #define portMAX_DELAY 0
+// 递归互斥量在 ESP8266 上同样为空实现（配合 config_manager.cpp 中的递归用法）
+#define xSemaphoreCreateRecursiveMutex() nullptr
+#define xSemaphoreTakeRecursive(mutex, delay) (void)mutex
+#define xSemaphoreGiveRecursive(mutex) (void)mutex
 #endif
 
 #include <string>
