@@ -254,6 +254,6 @@ bodmer/TFT_eSPI@^2.5.43
 | `node` / `npm` 不在 PATH | 已解决：node 26.15.0 / npm 11.21.3 已在 PATH，Worker 的 `tsc` 与 `test_worker_e2e.py` 可跑 |
 | `php` 不在 PATH | 已解决：统一用 `tools/php/php.exe` 显式调用 |
 | `wokwi.github.io` 的 `getaddrinfo` 失败（Errno 11004） | 已用 Chrome `--host-resolver-rules` 进程级兜底，不改系统配置 |
-| Worker 已部署、`ic.eoeoo.com` 已由 Worker 响应 | `inkclock-api` 已部署（版本 `fa420f9f-312a-4047-880d-9aa84b144d9f`），D1 `inkclock`（`5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）18 表已绑定；`JWT_SECRET` / `API_KEY` 已用 `wrangler secret put` 写入生产随机值，`wrangler.toml` 已移除明文密钥（本地开发用 gitignored `.dev.vars`）；`ic.eoeoo.com` 已挂为 Worker 自定义域名（`custom_domain = true`）。原 301 来自 eoeoo.com zone 的 `http_request_dynamic_redirect` 通配重定向规则（规则 id `ee2501ea44fd435398f04d94c2a6c1f5`，把除 host 白名单外的子域 301 走）；已用 Full access API Token在其表达式追加 `http.host ne "ic.eoeoo.com"`。实测：`https://ic.eoeoo.com/api/health` → healthy/database ok，`/` → 118 路由信息，`/api/status` 正常，`/api/user/info` 401，未知路径 404 |
-| `ic.eoeoo.com` 曾被 301 重定向 | 已解决：eoeoo.com 重定向规则表达式加入 `ic.eoeoo.com` 白名单，`/api/health` 实测 healthy |
+| Worker 已部署、`ic.eoeoo.com` 已由 Worker 响应 | `inkclock-api` 已部署（版本 `fa420f9f-312a-4047-880d-9aa84b144d9f`），D1 `inkclock`（`5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35`）18 表已绑定；`JWT_SECRET` / `API_KEY` 已用 `wrangler secret put` 写入生产随机值，`wrangler.toml` 已移除明文密钥（本地开发用 gitignored `.dev.vars`）；`ic.eoeoo.com` 已挂为 Worker 自定义域名（`custom_domain = true`）。已把 `ic.eoeoo.com` 加入 zone 重定向规则的 host 例外（`http.host ne "ic.eoeoo.com"`），301 消除。实测：`https://ic.eoeoo.com/api/health` → healthy/database ok，`/` → 118 路由信息，`/api/status` 正常，`/api/user/info` 401，未知路径 404 |
+| `ic.eoeoo.com` 曾被 301 重定向 | 已解决：`ic.eoeoo.com` 已加入 host 例外，`/api/health` 实测 healthy |
 | `git rm --cached` 清理构建产物 | 不可逆，待用户确认 |

@@ -115,10 +115,9 @@ npx wrangler deploy
 （`[[routes]]` `pattern = "ic.eoeoo.com"` + `custom_domain = true`），部署时 Cloudflare
 自动创建 DNS 记录与证书，无需手工建记录。
 
-注意 `eoeoo.com` zone 有一条 `http_request_dynamic_redirect` 通配重定向规则
-（规则 id `ee2501ea44fd435398f04d94c2a6c1f5`），会把 host 白名单之外的子域在 Worker 之前 301 走。
-该规则表达式已追加 `http.host ne "ic.eoeoo.com"`，所以 `ic.eoeoo.com` 可以直接命中本 Worker；
-换域名时要把新主机名也加进该规则的 host 例外，否则会收到 301 而不是 Worker 响应。
+`ic.eoeoo.com` 已在所在 zone 的重定向规则中配好 host 例外（`http.host ne "ic.eoeoo.com"`），
+请求可直接命中本 Worker。换域名时需确保新主机名不被 zone 级重定向规则命中，
+否则会收到 301 而不是 Worker 响应。
 
 验证：`curl https://ic.eoeoo.com/api/health` →
 `{"success":true,"data":{"status":"healthy","database":"ok",...}}`。

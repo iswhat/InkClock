@@ -4,8 +4,8 @@ compatibility_date = "2025-07-18"
 compatibility_flags = ["nodejs_compat"]
 
 # 自定义域名：Cloudflare 自动创建 ic.eoeoo.com 的 DNS 记录与证书，Worker 即源站
-# 注意：eoeoo.com zone 有一条通配重定向规则会把 host 白名单外的子域在 Worker 之前 301 走；
-# 其表达式已追加 http.host ne "ic.eoeoo.com"，换域名时需同样加 host 例外
+# 注意：ic.eoeoo.com 已在 zone 级重定向规则中配好 host 例外（http.host ne "ic.eoeoo.com"），
+# 换域名时需确保新主机名不被 zone 级重定向规则命中
 [[routes]]
 pattern = "ic.eoeoo.com"
 custom_domain = true
