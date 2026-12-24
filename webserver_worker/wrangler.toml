@@ -20,9 +20,11 @@ database_id = "5ca055b9-e6e4-45f3-b31f-0bcd3fcc0e35"
 # 非敏感配置；密钥（JWT_SECRET / API_KEY）绝不出现在本文件：
 # - 生产：wrangler secret put JWT_SECRET / wrangler secret put API_KEY
 # - 本地：webserver_worker/.dev.vars（已 gitignore）
-API_ENV = "test"
+API_ENV = "production"
 DEVICE_ONLINE_THRESHOLD_SEC = 300
 CORS_ORIGIN = "*"
+# 仅本地调试可设为 "true"（forgot-password 才会在响应里回显重置令牌），生产必须 false
+ALLOW_RESET_TOKEN_RESPONSE = "false"
 
 [observability]
 enabled = true

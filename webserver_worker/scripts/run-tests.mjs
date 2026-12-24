@@ -101,7 +101,7 @@ try {
   }
   {
     const r = await req('GET', '/api/status');
-    record('status endpoint', r.status === 200 && typeof r.json?.data?.devices === 'number', `status=${r.status}`);
+    record('status endpoint', r.status === 200 && r.json?.data?.status === 'ok', `status=${r.status}`);
   }
 
   /* ---------- 2. user flow ---------- */

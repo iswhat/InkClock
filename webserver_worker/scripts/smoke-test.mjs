@@ -62,14 +62,14 @@ function section(title) {
   }
   {
     const r = await req('GET', '/api/status');
-    record('状态接口', r.status === 200 && typeof r.json?.data?.devices === 'number', `status=${r.status}`);
+    record('状态接口', r.status === 200 && r.json?.data?.status === 'ok', `status=${r.status}`);
   }
 
   // ---- 2. 用户流程 ----
   section('[2] 用户注册与登录');
   {
     const r = await req('GET', '/api/user/exist');
-    record('用户存在检查', r.status === 200 && r.json?.download !== undefined || r.status === 200, `status=${r.status}`);
+    record('用户存在检查', r.status === 200 && r.json?.data?.exist !== undefined, `status=${r.status}`);
   }
 
   const adminUser = `admin_${Date.now()}`;
@@ -88,11 +88,7 @@ function section(title) {
     if (okLogin) token = r.json.data.token;
   }
 
-  // 若上面失败，回退到内置 admin 账号
-  if (!token) {
-    const r = await req('POST', '/api/user/login', { body: { username: 'admin', password: 'Admin12345' } });
-    if (r.status === 200) token = r.json.data.token;
-  }
+  // 不再回退到硬编码默认弱口令账号；登录失败时后续鉴权用例会直接暴露问题
 
   // ---- 3. 鉴权 ----
   section('[3] 鉴权控制');

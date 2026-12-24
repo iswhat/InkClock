@@ -7,7 +7,7 @@
 
 import { Router } from './router';
 import { authenticate } from './middleware';
-import { ok, fail, preflight } from './response';
+import { ok, fail, preflight, configureCors } from './response';
 import type { Env, RequestContext, Route } from './types';
 
 import { userRoutes } from './controllers/user';
@@ -41,6 +41,8 @@ export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = env.CORS_ORIGIN || '*';
+    // 让所有 handler 的 ok()/fail() 默认响应头也使用配置的来源
+    configureCors(origin);
 
     // CORS 预检
     if (request.method === 'OPTIONS') {
@@ -58,14 +60,16 @@ export default {
       });
     }
 
-    const matched = router.match(request.method, url.pathname);
+    let matched: ReturnType<Router['match']>;
+    try {
+      matched = router.match(request.method, url.pathname);
+    } catch {
+      // 畸形百分号编码等无法解析的路径
+      return fail('请求路径无效', 400, 'BAD_REQUEST', origin);
+    }
     if (!matched) {
-      return fail(
-        `接口不存在：${request.method} ${url.pathname}`,
-        404,
-        'NOT_FOUND',
-        origin,
-      );
+      // 不回显原始请求路径，避免反射输入
+      return fail('接口不存在', 404, 'NOT_FOUND', origin);
     }
 
     // 构造上下文

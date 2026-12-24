@@ -7,11 +7,21 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
+import { canAccessDevice } from '../access';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
   return createDb(ctx.env.DB);
+}
+
+/** 非管理员输出时剔除插件 config 字段（可能含凭据/私有配置） */
+function stripConfig<T extends Record<string, unknown>>(row: T, isAdmin: boolean): T {
+  if (isAdmin) return row;
+  const copy = { ...row };
+  delete copy.config;
+  delete copy.device_config;
+  return copy;
 }
 
 function str(v: unknown, fallback = ''): string {
@@ -36,7 +46,8 @@ async function getPlugins(ctx: RequestContext): Promise<Response> {
     page,
     pageSize,
   );
-  return paginated(items, total, page, pageSize);
+  const isAdmin = !!ctx.user?.is_admin;
+  return paginated(items.map((r) => stripConfig(r as Record<string, unknown>, isAdmin)), total, page, pageSize);
 }
 
 async function getPluginStats(ctx: RequestContext): Promise<Response> {
@@ -50,19 +61,23 @@ async function getPluginStats(ctx: RequestContext): Promise<Response> {
 async function getDevicePlugins(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const deviceId = ctx.params.deviceId;
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权访问该设备的插件配置', 403, 'FORBIDDEN');
+  }
   const rows = await d.query(
     `SELECT p.*, dp.enabled AS device_enabled, dp.config AS device_config
        FROM device_plugins dp JOIN plugins p ON p.id = dp.plugin_id
       WHERE dp.device_id = ? ORDER BY p.id ASC`,
     [deviceId],
   );
-  return ok(rows);
+  const isAdmin = !!ctx.user?.is_admin;
+  return ok(rows.map((r) => stripConfig(r as Record<string, unknown>, isAdmin)));
 }
 
 async function getPendingPlugins(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const rows = await d.query(`SELECT * FROM plugins WHERE status = 'pending' ORDER BY id DESC`);
-  return ok(rows);
+  return ok(rows.map((r) => stripConfig(r as Record<string, unknown>, !!ctx.user?.is_admin)));
 }
 
 async function addExternalPlugin(ctx: RequestContext): Promise<Response> {
@@ -73,6 +88,7 @@ async function addExternalPlugin(ctx: RequestContext): Promise<Response> {
   const url = str(b.url) || str(b.entry);
   if (!name) return fail('缺少插件名称', 400, 'VALIDATION');
   if (!url) return fail('缺少插件地址', 400, 'VALIDATION');
+  if (!/^https?:\/\//i.test(url)) return fail('插件地址必须是 http(s) URL', 400, 'VALIDATION');
 
   const exists = await d.queryOne(`SELECT id FROM plugins WHERE name = ?`, [name]);
   if (exists) return fail('插件已存在', 409, 'DUPLICATE');
@@ -137,14 +153,17 @@ async function initializePlugins(ctx: RequestContext): Promise<Response> {
 
 async function getPlugin(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const row = await d.queryOne(`SELECT * FROM plugins WHERE id = ?`, [Number(ctx.params.id)]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('插件 ID 无效', 400, 'VALIDATION');
+  const row = await d.queryOne(`SELECT * FROM plugins WHERE id = ?`, [id]);
   if (!row) return fail('插件不存在', 404, 'NOT_FOUND');
-  return ok(row);
+  return ok(stripConfig(row as Record<string, unknown>, !!ctx.user?.is_admin));
 }
 
 async function togglePlugin(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('插件 ID 无效', 400, 'VALIDATION');
   const b = (ctx.body ?? {}) as Record<string, unknown>;
 
   const current = await d.queryOne<{ status: string }>(`SELECT status FROM plugins WHERE id = ?`, [id]);
@@ -153,6 +172,9 @@ async function togglePlugin(ctx: RequestContext): Promise<Response> {
   const next = b.status !== undefined
     ? str(b.status)
     : current.status === 'enabled' ? 'disabled' : 'enabled';
+  if (next !== 'enabled' && next !== 'disabled') {
+    return fail('status 只能为 enabled 或 disabled', 400, 'VALIDATION');
+  }
 
   await d.execute(`UPDATE plugins SET status = ?, updated_at = datetime('now') WHERE id = ?`, [next, id]);
   return ok({ status: next }, '插件状态已更新');
@@ -160,7 +182,8 @@ async function togglePlugin(ctx: RequestContext): Promise<Response> {
 
 async function approvePlugin(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('插件 ID 无效', 400, 'VALIDATION');
   const { changes } = await d.execute(
     `UPDATE plugins SET status = 'enabled', updated_at = datetime('now') WHERE id = ?`,
     [id],
@@ -171,21 +194,25 @@ async function approvePlugin(ctx: RequestContext): Promise<Response> {
 
 async function enablePluginForDevice(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const { deviceId, pluginId } = ctx.params;
+  const { deviceId } = ctx.params;
+  const pid = intParam(ctx.params.pluginId);
+  if (pid === null) return fail('插件 ID 无效', 400, 'VALIDATION');
+  const plugin = await d.queryOne(`SELECT id FROM plugins WHERE id = ?`, [pid]);
+  if (!plugin) return fail('插件不存在', 404, 'NOT_FOUND');
 
   const exists = await d.queryOne(
     `SELECT id FROM device_plugins WHERE device_id = ? AND plugin_id = ?`,
-    [deviceId, Number(pluginId)],
+    [deviceId, pid],
   );
   if (exists) {
     await d.execute(`UPDATE device_plugins SET enabled = 1 WHERE device_id = ? AND plugin_id = ?`, [
       deviceId,
-      Number(pluginId),
+      pid,
     ]);
   } else {
     await d.execute(`INSERT INTO device_plugins (device_id, plugin_id, enabled) VALUES (?, ?, 1)`, [
       deviceId,
-      Number(pluginId),
+      pid,
     ]);
   }
   return ok(null, '已为设备启用插件');
@@ -193,10 +220,12 @@ async function enablePluginForDevice(ctx: RequestContext): Promise<Response> {
 
 async function disablePluginForDevice(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const { deviceId, pluginId } = ctx.params;
+  const { deviceId } = ctx.params;
+  const pid = intParam(ctx.params.pluginId);
+  if (pid === null) return fail('插件 ID 无效', 400, 'VALIDATION');
   const { changes } = await d.execute(
     `UPDATE device_plugins SET enabled = 0 WHERE device_id = ? AND plugin_id = ?`,
-    [deviceId, Number(pluginId)],
+    [deviceId, pid],
   );
   if (changes === 0) return fail('未找到设备插件配置', 404, 'NOT_FOUND');
   return ok(null, '已为设备禁用插件');
@@ -204,7 +233,8 @@ async function disablePluginForDevice(ctx: RequestContext): Promise<Response> {
 
 async function deletePlugin(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('插件 ID 无效', 400, 'VALIDATION');
 
   const p = await d.queryOne<{ is_builtin: number }>(`SELECT is_builtin FROM plugins WHERE id = ?`, [id]);
   if (!p) return fail('插件不存在', 404, 'NOT_FOUND');

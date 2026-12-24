@@ -9,7 +9,7 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail } from '../response';
+import { ok, fail, intParam } from '../response';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -48,13 +48,13 @@ async function health(ctx: RequestContext): Promise<Response> {
 }
 
 async function status(ctx: RequestContext): Promise<Response> {
-  const d = db(ctx);
-  const devices = (await d.scalar<number>(`SELECT COUNT(*) FROM devices`)) ?? 0;
-  const messages = (await d.scalar<number>(`SELECT COUNT(*) FROM messages`)) ?? 0;
-  const users = (await d.scalar<number>(`SELECT COUNT(*) FROM users`)) ?? 0;
-  const online = (await d.scalar<number>(`SELECT COUNT(*) FROM devices WHERE status = 1`)) ?? 0;
-
-  return ok({ devices, online, messages, users, version: '1.0.0' });
+  // 公开接口，与 PHP 版 StatusController 的字段保持一致；
+  // 不在此暴露设备/消息/用户数量等内部统计（改为登录后的监控接口查询）。
+  return ok({
+    status: 'ok',
+    timestamp: Math.floor(Date.now() / 1000),
+    version: '1.0.0',
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +211,9 @@ async function getApiMetrics(ctx: RequestContext): Promise<Response> {
 
 async function getLogAnalysis(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const limit = Math.min(Number(ctx.query.get('limit') ?? 100), 500);
+  // limit 非法时回退默认值，并限制在 [1, 500]，避免 LIMIT NaN 导致查询报错
+  const rawLimit = intParam(ctx.query.get('limit'));
+  const limit = rawLimit === null ? 100 : Math.max(1, Math.min(rawLimit, 500));
   const level = str(ctx.query.get('level'));
 
   const where = level ? 'WHERE level = ?' : '';
@@ -235,12 +237,8 @@ async function getLogAnalysis(ctx: RequestContext): Promise<Response> {
 // ---------------------------------------------------------------------------
 
 async function gateway(ctx: RequestContext): Promise<Response> {
-  const path = ctx.params.wildcard ?? '';
-  return fail(
-    `未实现的网关接口：${ctx.req.method} /api/gateway/${path}`,
-    404,
-    'NOT_IMPLEMENTED',
-  );
+  // 不回显请求路径，避免反射型内容进入错误消息
+  return fail('该网关接口尚未实现', 404, 'NOT_IMPLEMENTED');
 }
 
 // ---------------------------------------------------------------------------

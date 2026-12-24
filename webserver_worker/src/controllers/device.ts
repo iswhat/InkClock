@@ -4,7 +4,8 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
+import { canAccessDevice } from '../access';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -80,8 +81,19 @@ async function getDevices(ctx: RequestContext): Promise<Response> {
     params.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`);
   }
   if (status !== null && status !== '') {
+    const st = intParam(status);
+    if (st === null) return fail('status 参数必须为整数', 400, 'VALIDATION');
     conds.push('d.status = ?');
-    params.push(Number(status));
+    params.push(st);
+  }
+
+  // 普通用户只能看到自己绑定的设备（与 PHP 版行为一致）
+  if (!ctx.user?.is_admin) {
+    if (!ctx.user) return fail('需要登录', 401, 'UNAUTHORIZED');
+    conds.push(
+      `(d.user_id = ? OR EXISTS (SELECT 1 FROM user_devices ud WHERE ud.device_id = d.device_id AND ud.user_id = ?))`,
+    );
+    params.push(ctx.user.id, ctx.user.id);
   }
 
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
@@ -105,18 +117,23 @@ async function getDevice(ctx: RequestContext): Promise<Response> {
 
   if (!row) return fail('设备不存在', 404, 'NOT_FOUND');
 
-  // 附带标签与分组
+  const devId = String((row as Record<string, unknown>).device_id ?? '');
+  if (!(await canAccessDevice(d, ctx.user, devId))) {
+    return fail('无权访问该设备', 403, 'FORBIDDEN');
+  }
+
+  // 附带标签与分组（关系表存的是 device_id 字符串，不是数字主键）
   const tags = await d.query(
     `SELECT t.id, t.name, t.color
        FROM device_tag_relations r JOIN device_tags t ON t.id = r.tag_id
       WHERE r.device_id = ?`,
-    [id],
+    [devId],
   );
   const groups = await d.query(
     `SELECT g.id, g.name
        FROM device_group_devices gd JOIN device_groups g ON g.id = gd.group_id
       WHERE gd.device_id = ?`,
-    [id],
+    [devId],
   );
   return ok({ ...row, tags, groups });
 }
@@ -130,6 +147,10 @@ async function deleteDevice(ctx: RequestContext): Promise<Response> {
     : await d.queryOne<{ device_id: string }>(`SELECT device_id FROM devices WHERE device_id = ?`, [id]);
 
   if (!dev) return fail('设备不存在', 404, 'NOT_FOUND');
+
+  if (!(await canAccessDevice(d, ctx.user, dev.device_id))) {
+    return fail('无权删除该设备', 403, 'FORBIDDEN');
+  }
 
   // 级联清理关联数据
   await d.execute(`DELETE FROM user_devices WHERE device_id = ?`, [dev.device_id]);
@@ -148,7 +169,8 @@ async function updateDeviceStatus(ctx: RequestContext): Promise<Response> {
   const deviceId = str(b.device_id);
   if (!deviceId) return fail('缺少 device_id', 400, 'VALIDATION');
 
-  const status = b.status !== undefined ? Number(b.status) : 1;
+  const status = b.status !== undefined ? intParam(String(b.status)) : 1;
+  if (status === null) return fail('status 必须为整数', 400, 'VALIDATION');
   const now = new Date().toISOString();
 
   const { changes } = await d.execute(

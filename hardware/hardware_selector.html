@@ -848,8 +848,8 @@
                 // 已选中，移除
                 selectedComponents.splice(existingIndex, 1);
             } else {
-                // 未选中，添加
-                selectedComponents.push({ name, price, details });
+                // 未选中，添加（同时记录对应 DOM 元素，便于后续同步高亮）
+                selectedComponents.push({ name, price, details, el: element });
             }
             
             // 更新总价和选择列表
@@ -864,47 +864,65 @@
             document.getElementById('selectedCount').textContent = selectedComponents.length;
         }
         
-        // 更新已选择组件列表
+        // 更新已选择组件列表（用 DOM API + textContent 构建，避免 innerHTML 注入）
         function updateSelectedComponentsList() {
             const list = document.getElementById('selectedComponentsList');
-            
+            list.textContent = '';
+
             if (selectedComponents.length === 0) {
-                list.innerHTML = '<p>尚未选择任何组件</p>';
+                const empty = document.createElement('p');
+                empty.textContent = '尚未选择任何组件';
+                list.appendChild(empty);
                 return;
             }
-            
-            list.innerHTML = selectedComponents.map((comp, index) => `
-                <div class="selected-component">
-                    <div>
-                        <div><strong>${comp.name}</strong></div>
-                        <div style="font-size: 14px; color: #666;">${comp.price.toFixed(2)}元</div>
-                    </div>
-                    <button class="remove-component" onclick="removeComponent(${index})">移除</button>
-                </div>
-            `).join('');
-        }
-        
-        // 移除组件
-        function removeComponent(index) {
-            selectedComponents.splice(index, 1);
-            updateTotalPrice();
-            updateSelectedComponentsList();
-            
-            // 更新所有组件的选中状态
-            const allComponents = document.querySelectorAll('.component-item');
-            allComponents.forEach(item => {
-                item.classList.remove('selected');
+
+            selectedComponents.forEach((comp, index) => {
+                const row = document.createElement('div');
+                row.className = 'selected-component';
+
+                const info = document.createElement('div');
+                const nameDiv = document.createElement('div');
+                const strong = document.createElement('strong');
+                strong.textContent = comp.name;
+                nameDiv.appendChild(strong);
+
+                const priceDiv = document.createElement('div');
+                priceDiv.style.fontSize = '14px';
+                priceDiv.style.color = '#666';
+                priceDiv.textContent = comp.price.toFixed(2) + '元';
+
+                info.appendChild(nameDiv);
+                info.appendChild(priceDiv);
+
+                const btn = document.createElement('button');
+                btn.className = 'remove-component';
+                btn.textContent = '移除';
+                btn.addEventListener('click', () => removeComponent(index));
+
+                row.appendChild(info);
+                row.appendChild(btn);
+                list.appendChild(row);
             });
         }
-        
+
+        // 移除组件
+        function removeComponent(index) {
+            const removed = selectedComponents.splice(index, 1)[0];
+            if (removed && removed.el) {
+                removed.el.classList.remove('selected');
+            }
+            updateTotalPrice();
+            updateSelectedComponentsList();
+        }
+
         // 清空选择
         function clearSelection() {
             selectedComponents = [];
             updateTotalPrice();
             updateSelectedComponentsList();
-            
+
             // 移除所有组件的选中状态
-            const allComponents = document.querySelectorAll('.component-item');
+            const allComponents = document.querySelectorAll('.component-item.selected');
             allComponents.forEach(item => {
                 item.classList.remove('selected');
             });

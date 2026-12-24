@@ -110,7 +110,12 @@ async function login(ctx: RequestContext): Promise<Response> {
   await d.execute(`UPDATE users SET last_login = datetime('now') WHERE id = ?`, [user.id]);
 
   const token = await signJwt(
-    { sub: user.id, username: user.username, is_admin: !!user.is_admin },
+    {
+      sub: user.id,
+      username: user.username,
+      is_admin: !!user.is_admin,
+      pv: (await sha256Hex(user.password_hash)).slice(0, 16),
+    },
     ctx.env.JWT_SECRET,
   );
 
@@ -149,11 +154,10 @@ async function createFirstAdmin(ctx: RequestContext): Promise<Response> {
 
 async function checkUsers(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const rows = await d.query<{ id: number; username: string; is_admin: number }>(
-    `SELECT id, username, is_admin FROM users`,
-  );
-  if (rows.length === 0) return ok({ exist: false, count: 0 });
-  return ok({ exist: true, count: rows.length, users: rows });
+  // 只返回是否存在/数量，不下发用户名明细（避免给撞库与定向攻击提供名单）
+  const count = (await d.scalar<number>(`SELECT COUNT(*) FROM users`)) ?? 0;
+  if (count === 0) return ok({ exist: false, count: 0 });
+  return ok({ exist: true, count });
 }
 
 // ---------------------------------------------------------------------------
@@ -236,8 +240,21 @@ async function bindDevice(ctx: RequestContext): Promise<Response> {
   if (!deviceId) return fail('缺少 device_id', 400, 'VALIDATION');
 
   const d = db(ctx);
-  const dev = await d.queryOne(`SELECT device_id FROM devices WHERE device_id = ?`, [deviceId]);
+  const dev = await d.queryOne<{ device_id: string; user_id: number | null }>(
+    `SELECT device_id, user_id FROM devices WHERE device_id = ?`,
+    [deviceId],
+  );
   if (!dev) return fail('设备不存在', 404, 'NOT_FOUND');
+
+  // 已被其他用户绑定的设备不能被抢占（管理员除外）
+  if (dev.user_id && dev.user_id !== u.id && !u.is_admin) {
+    return fail('该设备已被其他用户绑定', 403, 'FORBIDDEN');
+  }
+  const boundByOther = await d.queryOne(
+    `SELECT id FROM user_devices WHERE device_id = ? AND user_id != ?`,
+    [deviceId, u.id],
+  );
+  if (boundByOther) return fail('该设备已被其他用户绑定', 403, 'FORBIDDEN');
 
   const existing = await d.queryOne(
     `SELECT id FROM user_devices WHERE user_id = ? AND device_id = ?`,
@@ -378,12 +395,17 @@ async function forgotPassword(ctx: RequestContext): Promise<Response> {
     );
     await d.log('info', `密码重置令牌已签发`, { user_id: user.id });
 
-    // 生产环境应改为发送邮件；当前无邮件通道，直接返回令牌，
-    // 并明确提醒调用方这只是过渡形态。
-    return ok(
-      { reset_token: raw, expires_at: expires },
-      '重置令牌已签发，30 分钟内有效',
-    );
+    // 安全要求：明文令牌绝不能在 auth:'none' 的响应里返回
+    // （知道邮箱就能拿 token → 改任意账号密码，含 admin）。
+    // Worker 尚未接入邮件通道，默认不下发；仅当部署方显式配置
+    // ALLOW_RESET_TOKEN_RESPONSE=true（本地调试用）时才回显。
+    if (str(ctx.env.ALLOW_RESET_TOKEN_RESPONSE) === 'true') {
+      return ok(
+        { reset_token: raw, expires_at: expires },
+        '重置令牌已签发，30 分钟内有效',
+      );
+    }
+    console.log('[auth] 密码重置令牌已签发，但当前未配置邮件下发通道', { user_id: user.id });
   }
   return ok(null, '如果该邮箱存在，重置链接已发送');
 }

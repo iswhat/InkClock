@@ -3,8 +3,12 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
+import { canAccessDevice } from '../access';
 import type { RequestContext, Route } from '../types';
+
+const TASK_STATUSES = new Set(['pending', 'running', 'completed', 'failed', 'cancelled']);
+const LOG_STATUSES = new Set(['pending', 'success', 'failed']);
 
 function db(ctx: RequestContext) {
   return createDb(ctx.env.DB);
@@ -18,8 +22,8 @@ async function createPushTask(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
 
-  const firmwareId = Number(b.firmware_id);
-  if (!firmwareId) return fail('缺少 firmware_id', 400, 'VALIDATION');
+  const firmwareId = intParam(b.firmware_id === undefined ? null : String(b.firmware_id));
+  if (firmwareId === null) return fail('缺少或非法 firmware_id', 400, 'VALIDATION');
 
   const fw = await d.queryOne<{ device_model: string | null }>(
     `SELECT device_model FROM firmware_versions WHERE id = ?`,
@@ -27,18 +31,26 @@ async function createPushTask(ctx: RequestContext): Promise<Response> {
   );
   if (!fw) return fail('固件版本不存在', 404, 'NOT_FOUND');
 
-  const deviceIds = Array.isArray(b.device_ids) ? b.device_ids.map(String) : [];
+  const deviceIds = Array.isArray(b.device_ids)
+    ? Array.from(new Set(b.device_ids.map((x) => String(x).trim()).filter(Boolean)))
+    : [];
+  if (deviceIds.length > 200) return fail('单次最多推送 200 台设备', 400, 'VALIDATION');
+
   const { lastRowId } = await d.execute(
     `INSERT INTO firmware_push_tasks (firmware_id, device_model, status, total_devices)
      VALUES (?, ?, 'pending', ?)`,
     [firmwareId, fw.device_model, deviceIds.length],
   );
 
-  for (const devId of deviceIds) {
-    await d.execute(`INSERT INTO firmware_push_logs (task_id, device_id, status) VALUES (?, ?, 'pending')`, [
-      lastRowId,
-      devId,
-    ]);
+  // 批量写入推送日志（每批 50 条）
+  for (let i = 0; i < deviceIds.length; i += 50) {
+    const chunk = deviceIds.slice(i, i + 50);
+    const stmts = chunk.map((devId) =>
+      ctx.env.DB.prepare(
+        `INSERT INTO firmware_push_logs (task_id, device_id, status) VALUES (?, ?, 'pending')`,
+      ).bind(lastRowId, devId),
+    );
+    await d.batch(stmts);
   }
   return ok({ id: lastRowId }, '推送任务已创建', 201);
 }
@@ -60,7 +72,8 @@ async function getPushTasks(ctx: RequestContext): Promise<Response> {
 
 async function getPushTask(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('任务 ID 无效', 400, 'VALIDATION');
   const task = await d.queryOne(`SELECT * FROM firmware_push_tasks WHERE id = ?`, [id]);
   if (!task) return fail('任务不存在', 404, 'NOT_FOUND');
 
@@ -70,10 +83,14 @@ async function getPushTask(ctx: RequestContext): Promise<Response> {
 
 async function updatePushTaskStatus(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('任务 ID 无效', 400, 'VALIDATION');
   const b = (ctx.body ?? {}) as Record<string, unknown>;
   const status = str(b.status);
   if (!status) return fail('缺少 status', 400, 'VALIDATION');
+  if (!TASK_STATUSES.has(status)) {
+    return fail(`status 非法，允许值：${Array.from(TASK_STATUSES).join('/')}`, 400, 'VALIDATION');
+  }
 
   const { changes } = await d.execute(
     `UPDATE firmware_push_tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`,
@@ -85,7 +102,8 @@ async function updatePushTaskStatus(ctx: RequestContext): Promise<Response> {
 
 async function deletePushTask(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('任务 ID 无效', 400, 'VALIDATION');
   await d.execute(`DELETE FROM firmware_push_logs WHERE task_id = ?`, [id]);
   const { changes } = await d.execute(`DELETE FROM firmware_push_tasks WHERE id = ?`, [id]);
   if (changes === 0) return fail('任务不存在', 404, 'NOT_FOUND');
@@ -95,11 +113,21 @@ async function deletePushTask(ctx: RequestContext): Promise<Response> {
 async function addPushLog(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const taskId = Number(b.task_id);
+  const taskId = intParam(b.task_id === undefined ? null : String(b.task_id));
   const deviceId = str(b.device_id);
-  if (!taskId || !deviceId) return fail('缺少 task_id 或 device_id', 400, 'VALIDATION');
+  if (taskId === null || !deviceId) return fail('缺少 task_id 或 device_id', 400, 'VALIDATION');
+
+  const task = await d.queryOne(`SELECT id FROM firmware_push_tasks WHERE id = ?`, [taskId]);
+  if (!task) return fail('任务不存在', 404, 'NOT_FOUND');
 
   const status = str(b.status) || 'pending';
+  if (!LOG_STATUSES.has(status)) return fail('status 必须为 pending/success/failed', 400, 'VALIDATION');
+
+  // 普通登录用户只能给自己绑定的设备写日志；设备侧（API Key）不受限
+  if (ctx.user && !ctx.user.is_admin && !(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权操作该设备', 403, 'FORBIDDEN');
+  }
+
   await d.execute(
     `INSERT INTO firmware_push_logs (task_id, device_id, status, message) VALUES (?, ?, ?, ?)`,
     [taskId, deviceId, status, str(b.message) || null],
@@ -127,15 +155,28 @@ async function addPushLog(ctx: RequestContext): Promise<Response> {
 async function batchAddPushLogs(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const taskId = Number(b.task_id);
+  const taskId = intParam(b.task_id === undefined ? null : String(b.task_id));
   const logs = Array.isArray(b.logs) ? (b.logs as Array<Record<string, unknown>>) : [];
-  if (!taskId || logs.length === 0) return fail('缺少 task_id 或 logs', 400, 'VALIDATION');
+  if (taskId === null || logs.length === 0) return fail('缺少 task_id 或 logs', 400, 'VALIDATION');
+  if (logs.length > 100) return fail('单次最多上报 100 条日志', 400, 'VALIDATION');
 
+  const task = await d.queryOne(`SELECT id FROM firmware_push_tasks WHERE id = ?`, [taskId]);
+  if (!task) return fail('任务不存在', 404, 'NOT_FOUND');
+
+  let added = 0;
   for (const lg of logs) {
+    const devId = str(lg.device_id);
+    if (!devId) continue;
+    const status = str(lg.status) || 'pending';
+    if (!LOG_STATUSES.has(status)) return fail('status 必须为 pending/success/failed', 400, 'VALIDATION');
+    if (ctx.user && !ctx.user.is_admin && !(await canAccessDevice(d, ctx.user, devId))) {
+      return fail('无权操作该设备', 403, 'FORBIDDEN');
+    }
     await d.execute(
       `INSERT INTO firmware_push_logs (task_id, device_id, status, message) VALUES (?, ?, ?, ?)`,
-      [taskId, str(lg.device_id), str(lg.status) || 'pending', str(lg.message) || null],
+      [taskId, devId, status, str(lg.message) || null],
     );
+    added++;
   }
 
   const success = (await d.scalar<number>(
@@ -152,7 +193,7 @@ async function batchAddPushLogs(ctx: RequestContext): Promise<Response> {
     [success, failCount, taskId],
   );
 
-  return ok({ added: logs.length }, '批量日志已添加', 201);
+  return ok({ added }, '批量日志已添加', 201);
 }
 
 export const pushTaskRoutes: Route[] = [

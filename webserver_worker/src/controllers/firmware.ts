@@ -4,7 +4,7 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -29,6 +29,12 @@ async function addVersion(ctx: RequestContext): Promise<Response> {
   );
   if (exists) return fail('该版本已存在', 409, 'DUPLICATE');
 
+  let fileSize: number | null = null;
+  if (b.file_size !== undefined && b.file_size !== null && b.file_size !== '') {
+    fileSize = intParam(String(b.file_size));
+    if (fileSize === null || fileSize < 0) return fail('file_size 必须为非负整数', 400, 'VALIDATION');
+  }
+
   const { lastRowId } = await d.execute(
     `INSERT INTO firmware_versions
        (version, device_model, file_path, file_size, file_hash, release_notes, is_active)
@@ -37,7 +43,7 @@ async function addVersion(ctx: RequestContext): Promise<Response> {
       version,
       deviceModel || null,
       str(b.file_path) || null,
-      b.file_size ? Number(b.file_size) : null,
+      fileSize,
       str(b.file_hash) || null,
       str(b.release_notes) || null,
     ],
@@ -78,14 +84,17 @@ async function getActiveVersion(ctx: RequestContext): Promise<Response> {
 
 async function getVersion(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const row = await d.queryOne(`SELECT * FROM firmware_versions WHERE id = ?`, [Number(ctx.params.id)]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('版本 ID 无效', 400, 'VALIDATION');
+  const row = await d.queryOne(`SELECT * FROM firmware_versions WHERE id = ?`, [id]);
   if (!row) return fail('版本不存在', 404, 'NOT_FOUND');
   return ok(row);
 }
 
 async function updateVersion(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('版本 ID 无效', 400, 'VALIDATION');
   const b = (ctx.body ?? {}) as Record<string, unknown>;
 
   const fields: string[] = [];
@@ -103,8 +112,15 @@ async function updateVersion(ctx: RequestContext): Promise<Response> {
     }
   }
   if (b.file_size !== undefined) {
-    fields.push('file_size = ?');
-    params.push(Number(b.file_size));
+    if (b.file_size === null || b.file_size === '') {
+      fields.push('file_size = ?');
+      params.push(null);
+    } else {
+      const fileSize = intParam(String(b.file_size));
+      if (fileSize === null || fileSize < 0) return fail('file_size 必须为非负整数', 400, 'VALIDATION');
+      fields.push('file_size = ?');
+      params.push(fileSize);
+    }
   }
   if (b.file_hash !== undefined) {
     fields.push('file_hash = ?');
@@ -124,7 +140,8 @@ async function updateVersion(ctx: RequestContext): Promise<Response> {
 
 async function publishVersion(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('版本 ID 无效', 400, 'VALIDATION');
 
   const ver = await d.queryOne<{ device_model: string | null }>(
     `SELECT device_model FROM firmware_versions WHERE id = ?`,
@@ -148,7 +165,8 @@ async function publishVersion(ctx: RequestContext): Promise<Response> {
 
 async function deployVersion(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('版本 ID 无效', 400, 'VALIDATION');
   const b = (ctx.body ?? {}) as Record<string, unknown>;
 
   const ver = await d.queryOne<{ id: number; device_model: string | null }>(
@@ -162,11 +180,20 @@ async function deployVersion(ctx: RequestContext): Promise<Response> {
   const explicit = Array.isArray(b.device_ids) ? b.device_ids.map(String) : null;
 
   if (explicit && explicit.length) {
-    const placeholders = explicit.map(() => '?').join(',');
-    devices = await d.query<{ device_id: string }>(
-      `SELECT device_id FROM devices WHERE device_id IN (${placeholders})`,
-      explicit,
-    );
+    // 去重 + 限制单次部署规模，避免超长 IN 列表与大量逐条插入
+    const ids = Array.from(new Set(explicit.map((x) => x.trim()).filter(Boolean)));
+    if (ids.length > 200) return fail('单次最多部署 200 台设备', 400, 'VALIDATION');
+    devices = [];
+    // 分块查询，每块 50 个占位符
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await d.query<{ device_id: string }>(
+        `SELECT device_id FROM devices WHERE device_id IN (${placeholders})`,
+        chunk,
+      );
+      devices.push(...rows);
+    }
   } else if (ver.device_model) {
     devices = await d.query<{ device_id: string }>(
       `SELECT device_id FROM devices WHERE hardware_model = ?`,
@@ -183,11 +210,15 @@ async function deployVersion(ctx: RequestContext): Promise<Response> {
     [ver.id, ver.device_model, devices.length],
   );
 
-  for (const dev of devices) {
-    await d.execute(`INSERT INTO firmware_push_logs (task_id, device_id, status) VALUES (?, ?, 'pending')`, [
-      taskId,
-      dev.device_id,
-    ]);
+  // 批量写入推送日志（每批 50 条）
+  for (let i = 0; i < devices.length; i += 50) {
+    const chunk = devices.slice(i, i + 50);
+    const stmts = chunk.map((dev) =>
+      ctx.env.DB.prepare(
+        `INSERT INTO firmware_push_logs (task_id, device_id, status) VALUES (?, ?, 'pending')`,
+      ).bind(taskId, dev.device_id),
+    );
+    await d.batch(stmts);
   }
 
   return ok({ task_id: taskId, device_count: devices.length }, '部署任务已创建', 201);
@@ -195,7 +226,8 @@ async function deployVersion(ctx: RequestContext): Promise<Response> {
 
 async function deleteVersion(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('版本 ID 无效', 400, 'VALIDATION');
 
   const ver = await d.queryOne<{ is_active: number }>(
     `SELECT is_active FROM firmware_versions WHERE id = ?`,

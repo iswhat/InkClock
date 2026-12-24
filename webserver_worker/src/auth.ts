@@ -56,9 +56,14 @@ export async function hashPassword(password: string): Promise<string> {
 async function verifyPbkdf2(password: string, stored: string): Promise<boolean> {
   const parts = stored.split('$');
   if (parts.length !== 4) return false;
+  if (!/^\d+$/.test(parts[1])) return false;
   const iterations = parseInt(parts[1], 10);
+  // 迭代次数限定在合理区间，避免被污染的数据触发超大迭代 DoS
+  if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 1_000_000) return false;
+  // salt 为 16 字节、hash 为 32 字节的十六进制串
+  if (!/^[0-9a-f]{32}$/i.test(parts[2]) || !/^[0-9a-f]{64}$/i.test(parts[3])) return false;
   const salt = fromHex(parts[2]);
-  const expected = parts[3];
+  const expected = parts[3].toLowerCase();
 
   const key = await crypto.subtle.importKey(
     'raw',
@@ -127,8 +132,10 @@ export async function verifyPassword(password: string, stored: string): Promise<
     return constantTimeEqual(await sha256Hex(password), stored.toLowerCase());
   }
 
-  // 明文（仅测试期兼容）
-  return constantTimeEqual(password, stored);
+  // 未知哈希格式一律拒绝。
+  // 原先这里退化为「明文比较」，任何脏数据/迁移格式都会被当成明文口令通过，
+  // 生产环境绝不能存在这种兜底路径。
+  return false;
 }
 
 /**
@@ -164,6 +171,8 @@ export interface JwtPayload {
   sub: number;
   username: string;
   is_admin: boolean;
+  /** 密码指纹：密码变更后旧 token 立即失效（由 login 签发时写入） */
+  pv?: string;
   iat: number;
   exp: number;
 }
@@ -226,6 +235,15 @@ export async function verifyJwt(token: string, secret: string): Promise<JwtPaylo
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [h, p, s] = parts;
+
+    // 校验 header：只接受 HS256，拒绝 alg=none/RS256 等其它算法声明
+    let header: { alg?: string; typ?: string } | null = null;
+    try {
+      header = JSON.parse(base64UrlDecode(h)) as { alg?: string; typ?: string };
+    } catch {
+      return null;
+    }
+    if (!header || header.alg !== 'HS256') return null;
 
     const key = await crypto.subtle.importKey(
       'raw',

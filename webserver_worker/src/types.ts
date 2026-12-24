@@ -11,6 +11,8 @@ export interface Env {
   DEVICE_ONLINE_THRESHOLD_SEC: string;
   /** 是否允许 CORS 任意来源（测试环境 true） */
   CORS_ORIGIN?: string;
+  /** 仅本地调试用：为 true 时 forgot-password 在响应中回显重置令牌（生产必须关闭） */
+  ALLOW_RESET_TOKEN_RESPONSE?: string;
 }
 
 /** 统一响应信封，与 PHP Response 类保持一致 */

@@ -1,12 +1,20 @@
 import type { ApiResponse, Paginated } from './types';
 
+/** 全局 CORS 允许来源；由 index.ts 在每次请求入口按 env.CORS_ORIGIN 配置 */
+let defaultOrigin = '*';
+
+export function configureCors(origin: string | undefined): void {
+  const o = (origin ?? '').trim();
+  defaultOrigin = o || '*';
+}
+
 const BASE_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
 };
 
-function withCors(headers: Record<string, string>, origin = '*'): Record<string, string> {
+function withCors(headers: Record<string, string>, origin: string = defaultOrigin): Record<string, string> {
   return {
     ...headers,
     'Access-Control-Allow-Origin': origin,
@@ -17,7 +25,7 @@ function withCors(headers: Record<string, string>, origin = '*'): Record<string,
 }
 
 /** 成功响应 */
-export function ok<T>(data: T, message = 'success', status = 200, origin = '*'): Response {
+export function ok<T>(data: T, message = 'success', status = 200, origin: string = defaultOrigin): Response {
   const body: ApiResponse<T> = {
     success: true,
     message,
@@ -35,7 +43,7 @@ export function fail(
   message: string,
   status = 400,
   errorCode = 'ERROR',
-  origin = '*',
+  origin: string = defaultOrigin,
 ): Response {
   const body: ApiResponse = {
     success: false,
@@ -55,7 +63,7 @@ export function paginated<T>(
   total: number,
   page: number,
   pageSize: number,
-  origin = '*',
+  origin: string = defaultOrigin,
 ): Response {
   const data: Paginated<T> = {
     items,
@@ -68,8 +76,17 @@ export function paginated<T>(
 }
 
 /** CORS 预检响应 */
-export function preflight(origin = '*'): Response {
+export function preflight(origin: string = defaultOrigin): Response {
   return new Response(null, { status: 204, headers: withCors({}, origin) });
+}
+
+/** 解析路径/查询中的整数参数；非法返回 null */
+export function intParam(v: string | null | undefined): number | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  if (!/^-?\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 /** 解析分页参数，带边界保护 */

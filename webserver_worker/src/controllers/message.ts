@@ -4,7 +4,8 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
+import { canAccessDevice } from '../access';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -18,7 +19,8 @@ function str(v: unknown, fallback = ''): string {
 /** 把固件的字符串类型映射为分类编号 */
 function mapCategory(type: unknown, explicit: unknown): number {
   if (explicit !== undefined && explicit !== null && explicit !== '') {
-    return Number(explicit);
+    const n = Number(explicit);
+    return Number.isFinite(n) ? n : 3;
   }
   const t = String(type ?? '').toLowerCase();
   const map: Record<string, number> = { system: 1, alarm: 2, alert: 2, info: 3 };
@@ -35,9 +37,17 @@ async function sendMessage(ctx: RequestContext): Promise<Response> {
   const title = str(b.title);
   const content = str(b.content);
   const sender = str(b.sender);
-  const priority = Number(b.priority ?? 2);
+  const priorityRaw = b.priority !== undefined && b.priority !== null && b.priority !== '' ? intParam(String(b.priority)) : 2;
+  if (priorityRaw === null) return fail('priority 必须为整数', 400, 'VALIDATION');
+  const priority = priorityRaw;
   const category = mapCategory(b.type, b.category);
   const scheduledTime = str(b.scheduled_time);
+
+  // 普通登录用户只能给自己绑定的设备发消息；设备侧（全局 API Key，ctx.user 为空）不受限
+  if (ctx.user && !ctx.user.is_admin) {
+    const allowed = await canAccessDevice(d, ctx.user, deviceId);
+    if (!allowed) return fail('无权向该设备发送消息', 403, 'FORBIDDEN');
+  }
 
   // 若指定设备不存在，自动登记，避免设备首次上报时失败
   const dev = await d.queryOne(`SELECT device_id FROM devices WHERE device_id = ?`, [deviceId]);
@@ -62,6 +72,10 @@ async function getMessages(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const deviceId = ctx.params.deviceId;
   const { page, pageSize } = parsePagination(ctx.query);
+
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权访问该设备的消息', 403, 'FORBIDDEN');
+  }
 
   const { items, total } = await d.paginate(
     `SELECT * FROM messages WHERE device_id = ? ORDER BY priority ASC, created_at DESC`,
@@ -109,10 +123,12 @@ async function markAsRead(ctx: RequestContext): Promise<Response> {
   const messageId = b.message_id ?? b.id;
 
   if (messageId !== undefined && messageId !== null) {
+    const msgId = intParam(String(messageId));
+    if (msgId === null) return fail('message_id 必须为整数', 400, 'VALIDATION');
     const { changes } = await d.execute(
       `UPDATE messages SET is_read = 1, status = 'read'
         WHERE id = ? AND device_id = ?`,
-      [Number(messageId), deviceId],
+      [msgId, deviceId],
     );
     if (changes === 0) return fail('消息不存在', 404, 'NOT_FOUND');
     return ok(null, '已标记为已读');
@@ -129,10 +145,16 @@ async function markAsRead(ctx: RequestContext): Promise<Response> {
 async function deleteMessage(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const { deviceId, messageId } = ctx.params;
+  const msgId = intParam(messageId);
+  if (msgId === null) return fail('消息 ID 无效', 400, 'VALIDATION');
+
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权删除该设备的消息', 403, 'FORBIDDEN');
+  }
 
   const { changes } = await d.execute(
     `DELETE FROM messages WHERE id = ? AND device_id = ?`,
-    [Number(messageId), deviceId],
+    [msgId, deviceId],
   );
   if (changes === 0) return fail('消息不存在', 404, 'NOT_FOUND');
   return ok(null, '消息已删除');

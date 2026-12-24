@@ -3,7 +3,8 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail } from '../response';
+import { ok, fail, intParam } from '../response';
+import { canAccessDevice } from '../access';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -42,14 +43,17 @@ async function getTags(ctx: RequestContext): Promise<Response> {
 
 async function getTag(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const row = await d.queryOne(`SELECT * FROM device_tags WHERE id = ?`, [Number(ctx.params.id)]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('标签 ID 无效', 400, 'VALIDATION');
+  const row = await d.queryOne(`SELECT * FROM device_tags WHERE id = ?`, [id]);
   if (!row) return fail('标签不存在', 404, 'NOT_FOUND');
   return ok(row);
 }
 
 async function updateTag(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('标签 ID 无效', 400, 'VALIDATION');
   const b = (ctx.body ?? {}) as Record<string, unknown>;
 
   const fields: string[] = [];
@@ -76,7 +80,8 @@ async function updateTag(ctx: RequestContext): Promise<Response> {
 
 async function deleteTag(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('标签 ID 无效', 400, 'VALIDATION');
   await d.execute(`DELETE FROM device_tag_relations WHERE tag_id = ?`, [id]);
   const { changes } = await d.execute(`DELETE FROM device_tags WHERE id = ?`, [id]);
   if (changes === 0) return fail('标签不存在', 404, 'NOT_FOUND');
@@ -86,9 +91,12 @@ async function deleteTag(ctx: RequestContext): Promise<Response> {
 async function addTagToDevice(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const tagId = Number(b.tag_id);
+  const tagId = intParam(b.tag_id === undefined ? null : String(b.tag_id));
   const deviceId = str(b.device_id);
-  if (!tagId || !deviceId) return fail('缺少 tag_id 或 device_id', 400, 'VALIDATION');
+  if (tagId === null || !deviceId) return fail('缺少 tag_id 或 device_id', 400, 'VALIDATION');
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权操作该设备', 403, 'FORBIDDEN');
+  }
 
   const exists = await d.queryOne(
     `SELECT id FROM device_tag_relations WHERE tag_id = ? AND device_id = ?`,
@@ -103,9 +111,12 @@ async function addTagToDevice(ctx: RequestContext): Promise<Response> {
 async function removeTagFromDevice(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const tagId = Number(b.tag_id);
+  const tagId = intParam(b.tag_id === undefined ? null : String(b.tag_id));
   const deviceId = str(b.device_id);
-  if (!tagId || !deviceId) return fail('缺少 tag_id 或 device_id', 400, 'VALIDATION');
+  if (tagId === null || !deviceId) return fail('缺少 tag_id 或 device_id', 400, 'VALIDATION');
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权操作该设备', 403, 'FORBIDDEN');
+  }
 
   const { changes } = await d.execute(
     `DELETE FROM device_tag_relations WHERE tag_id = ? AND device_id = ?`,
@@ -119,12 +130,18 @@ async function removeTagFromDevice(ctx: RequestContext): Promise<Response> {
 async function batchAddTags(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const tagId = Number(b.tag_id);
+  const tagId = intParam(b.tag_id === undefined ? null : String(b.tag_id));
   const deviceIds = Array.isArray(b.device_ids) ? b.device_ids.map(String) : [];
-  if (!tagId || deviceIds.length === 0) return fail('缺少 tag_id 或 device_ids', 400, 'VALIDATION');
+  if (tagId === null || deviceIds.length === 0) return fail('缺少 tag_id 或 device_ids', 400, 'VALIDATION');
+  if (deviceIds.length > 200) return fail('单次最多处理 200 台设备', 400, 'VALIDATION');
 
   let added = 0;
+  let skipped = 0;
   for (const devId of deviceIds) {
+    if (!(await canAccessDevice(d, ctx.user, devId))) {
+      skipped++;
+      continue;
+    }
     const exists = await d.queryOne(
       `SELECT id FROM device_tag_relations WHERE tag_id = ? AND device_id = ?`,
       [tagId, devId],
@@ -132,20 +149,24 @@ async function batchAddTags(ctx: RequestContext): Promise<Response> {
     if (!exists) {
       await d.execute(`INSERT INTO device_tag_relations (tag_id, device_id) VALUES (?, ?)`, [tagId, devId]);
       added++;
+    } else {
+      skipped++;
     }
   }
-  return ok({ added, skipped: deviceIds.length - added }, '批量添加完成');
+  return ok({ added, skipped }, '批量添加完成');
 }
 
 async function batchRemoveTags(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const b = (ctx.body ?? {}) as Record<string, unknown>;
-  const tagId = Number(b.tag_id);
+  const tagId = intParam(b.tag_id === undefined ? null : String(b.tag_id));
   const deviceIds = Array.isArray(b.device_ids) ? b.device_ids.map(String) : [];
-  if (!tagId || deviceIds.length === 0) return fail('缺少 tag_id 或 device_ids', 400, 'VALIDATION');
+  if (tagId === null || deviceIds.length === 0) return fail('缺少 tag_id 或 device_ids', 400, 'VALIDATION');
+  if (deviceIds.length > 200) return fail('单次最多处理 200 台设备', 400, 'VALIDATION');
 
   let removed = 0;
   for (const devId of deviceIds) {
+    if (!(await canAccessDevice(d, ctx.user, devId))) continue;
     const { changes } = await d.execute(
       `DELETE FROM device_tag_relations WHERE tag_id = ? AND device_id = ?`,
       [tagId, devId],
@@ -157,19 +178,28 @@ async function batchRemoveTags(ctx: RequestContext): Promise<Response> {
 
 async function getDevicesByTag(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
-  const rows = await d.query(
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('标签 ID 无效', 400, 'VALIDATION');
+  const rows = await d.query<{ device_id: string }>(
     `SELECT d.* FROM device_tag_relations r
        JOIN devices d ON d.device_id = r.device_id
       WHERE r.tag_id = ? ORDER BY d.id DESC`,
     [id],
   );
-  return ok(rows);
+  if (ctx.user?.is_admin) return ok(rows);
+  const visible: typeof rows = [];
+  for (const r of rows) {
+    if (await canAccessDevice(d, ctx.user, r.device_id)) visible.push(r);
+  }
+  return ok(visible);
 }
 
 async function getTagsByDevice(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
   const deviceId = ctx.params.deviceId;
+  if (!(await canAccessDevice(d, ctx.user, deviceId))) {
+    return fail('无权访问该设备的标签', 403, 'FORBIDDEN');
+  }
   const rows = await d.query(
     `SELECT t.* FROM device_tag_relations r
        JOIN device_tags t ON t.id = r.tag_id

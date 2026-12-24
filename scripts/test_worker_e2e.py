@@ -76,6 +76,9 @@ class Worker:
         if not os.path.isfile(wrangler_js):
             raise SystemExit('找不到 wrangler，请先在 webserver_worker 下执行 npm install')
 
+        popen_extra = {}
+        if os.name == 'nt':
+            popen_extra['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP
         self.proc = subprocess.Popen(
             [node_exe, wrangler_js, 'dev', '--local',
              '--ip', '127.0.0.1', '--port', str(port),
@@ -83,8 +86,8 @@ class Worker:
             cwd=WD, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-            text=True, encoding='utf-8', errors='replace', bufsize=1)
+            text=True, encoding='utf-8', errors='replace', bufsize=1,
+            **popen_extra)
 
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -155,13 +158,18 @@ def main():
             check('token=%-10r 被拒' % tok, code != 200, '%s %s' % (code, bodyjson[:100]))
 
         print('\nP0-5 鉴权分级')
-        hdr = {'Authorization': 'Bearer ' + DEV_API_KEY}
+        # 设备凭证必须通过 X-API-Key 头传递（查询参数通道已移除）
+        hdr = {'X-API-Key': DEV_API_KEY}
         code, bodyjson = w.call('GET', '/api/user/settings', None, hdr)
-        check('设备 API Key 不能访问 user 接口', code in (401, 403),
+        check('设备 API Key 不能访问 user 接口', code == 403,
               '%s %s' % (code, bodyjson[:100]))
 
         code, bodyjson = w.call('GET', '/api/system/info', None, hdr)
-        check('设备 API Key 不能访问 admin 接口', code in (401, 403),
+        check('设备 API Key 不能访问 admin 接口', code == 403,
+              '%s %s' % (code, bodyjson[:100]))
+
+        code, bodyjson = w.call('GET', '/api/user/settings?api_key=' + DEV_API_KEY)
+        check('查询参数 api_key 不被接受', code in (401, 403),
               '%s %s' % (code, bodyjson[:100]))
 
         code, bodyjson = w.call('GET', '/api/user/settings')
@@ -169,6 +177,10 @@ def main():
               '%s %s' % (code, bodyjson[:100]))
 
         print('\n正常路径未被破坏')
+        # 先确保库中已有首个管理员（已存在时返回 409），
+        # 否则接下来注册的 e2e 用户会成为首用户并自动获得 admin 权限
+        w.call('POST', '/api/user/first-admin',
+               {'username': 'seed_admin', 'password': 'SeedPass1234!'})
         uname = 'e2e_%d' % int(time.time())
         code, bodyjson = w.call('POST', '/api/user/register',
                                 {'username': uname, 'password': 'Test1234!',

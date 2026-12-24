@@ -9,8 +9,8 @@ const perFile = [];
 
 for (const f of files) {
   const content = fs.readFileSync(path.join(srcDir, f), 'utf-8');
-  // 匹配 { method: 'GET', pattern: '/api/...' }
-  const matches = content.match(/\{\s*method:\s*'(GET|POST|PUT|DELETE|PATCH)'\s*,\s*pattern:\s*'([^']+)'/g) || [];
+  // 匹配 { method: 'GET', pattern: '/api/...' }（允许跨行定义）
+  const matches = content.match(/method:\s*'(GET|POST|PUT|DELETE|PATCH)'\s*,\s*pattern:\s*'([^']+)'/g) || [];
   perFile.push({ file: f, count: matches.length });
   total += matches.length;
 }

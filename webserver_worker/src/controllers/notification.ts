@@ -3,7 +3,7 @@
  */
 
 import { createDb } from '../db';
-import { ok, fail, parsePagination, paginated } from '../response';
+import { ok, fail, parsePagination, paginated, intParam } from '../response';
 import type { RequestContext, Route } from '../types';
 
 function db(ctx: RequestContext) {
@@ -73,7 +73,15 @@ async function markAllAsRead(ctx: RequestContext): Promise<Response> {
 
 async function getNotification(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const row = await d.queryOne(`SELECT * FROM notifications WHERE id = ?`, [Number(ctx.params.id)]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('通知 ID 无效', 400, 'VALIDATION');
+  // 普通用户只能看到广播通知与发给自己的通知；管理员可看全部
+  const row = ctx.user?.is_admin
+    ? await d.queryOne(`SELECT * FROM notifications WHERE id = ?`, [id])
+    : await d.queryOne(
+        `SELECT * FROM notifications WHERE id = ? AND (user_id IS NULL OR user_id = ?)`,
+        [id, userId(ctx)],
+      );
   if (!row) return fail('通知不存在', 404, 'NOT_FOUND');
   return ok(row);
 }
@@ -85,7 +93,12 @@ async function publishNotification(ctx: RequestContext): Promise<Response> {
   const title = str(b.title);
   if (!title) return fail('缺少标题', 400, 'VALIDATION');
 
-  const targetUser = b.user_id !== undefined && b.user_id !== null ? Number(b.user_id) : null;
+  let targetUser: number | null = null;
+  if (b.user_id !== undefined && b.user_id !== null && b.user_id !== '') {
+    const uid = intParam(String(b.user_id));
+    if (uid === null) return fail('user_id 必须为整数', 400, 'VALIDATION');
+    targetUser = uid;
+  }
   const { lastRowId } = await d.execute(
     `INSERT INTO notifications (user_id, title, content, type) VALUES (?, ?, ?, ?)`,
     [targetUser, title, str(b.content), str(b.type) || 'system'],
@@ -95,16 +108,27 @@ async function publishNotification(ctx: RequestContext): Promise<Response> {
 
 async function markAsRead(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
-  const { changes } = await d.execute(`UPDATE notifications SET is_read = 1 WHERE id = ?`, [id]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('通知 ID 无效', 400, 'VALIDATION');
+  const { changes } = ctx.user?.is_admin
+    ? await d.execute(`UPDATE notifications SET is_read = 1 WHERE id = ?`, [id])
+    : await d.execute(
+        `UPDATE notifications SET is_read = 1
+          WHERE id = ? AND (user_id IS NULL OR user_id = ?)`,
+        [id, userId(ctx)],
+      );
   if (changes === 0) return fail('通知不存在', 404, 'NOT_FOUND');
   return ok(null, '已标记为已读');
 }
 
 async function deleteNotification(ctx: RequestContext): Promise<Response> {
   const d = db(ctx);
-  const id = Number(ctx.params.id);
-  const { changes } = await d.execute(`DELETE FROM notifications WHERE id = ?`, [id]);
+  const id = intParam(ctx.params.id);
+  if (id === null) return fail('通知 ID 无效', 400, 'VALIDATION');
+  // 广播通知（user_id IS NULL）只有管理员可删；普通用户只能删发给自己的通知
+  const { changes } = ctx.user?.is_admin
+    ? await d.execute(`DELETE FROM notifications WHERE id = ?`, [id])
+    : await d.execute(`DELETE FROM notifications WHERE id = ? AND user_id = ?`, [id, userId(ctx)]);
   if (changes === 0) return fail('通知不存在', 404, 'NOT_FOUND');
   return ok(null, '通知已删除');
 }

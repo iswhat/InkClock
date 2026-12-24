@@ -56,7 +56,14 @@ export class Router {
     if (m) {
       chosen.keys.forEach((key, i) => {
         const v = m[i + 1];
-        if (v !== undefined) params[key] = decodeURIComponent(v);
+        if (v !== undefined) {
+          // 畸形百分号编码时保留原始串，不抛异常导致 500
+          try {
+            params[key] = decodeURIComponent(v);
+          } catch {
+            params[key] = v;
+          }
+        }
       });
     }
     return { route: chosen.route, params };
