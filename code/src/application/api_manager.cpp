@@ -85,25 +85,23 @@ void APIManager::init() {
     httpClient = new HTTPClient();
     #endif
     
-    // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则启用证书校验；
-    // 未配置时退回 setInsecure（兼容历史行为，日志中明示）。
+    // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则使用它；
+    // 否则 api.tls_verify（默认 true）开启时使用内置根证书；显式 false 才跳过校验。
     caCertPem = CONFIG_GET_STRING("api.tls_ca_cert", "");
-    #if PLATFORM_ESP32
-    if (caCertPem.length() > 0) {
-        wifiClient->setCACert(caCertPem.c_str());
-        verifyCertificate = true;
-        DEBUG_PRINTLN("API TLS: 使用配置的根证书校验服务器");
+    #if PLATFORM_ESP32 || PLATFORM_ESP8266
+    verifyCertificate = tlsSetup.apply(*wifiClient, caCertPem, CONFIG_GET_BOOL("api.tls_verify", true));
+    if (verifyCertificate) {
+        if (strcmp(tlsSetup.source(), "config") == 0) {
+            DEBUG_PRINTLN("API TLS: 使用配置的根证书校验服务器");
+        } else {
+            DEBUG_PRINTLN("API TLS: 使用内置根证书校验服务器");
+        }
+    } else if (strcmp(tlsSetup.source(), "failed") == 0) {
+        DEBUG_PRINTLN("API TLS: 根证书初始化失败（内存不足），已跳过证书校验");
+    } else if (strcmp(tlsSetup.source(), "no-ca") == 0) {
+        DEBUG_PRINTLN("API TLS: ESP8266 未内置根证书，请配置 api.tls_ca_cert 后启用证书校验");
     } else {
-        wifiClient->setInsecure();
-        verifyCertificate = false;
-        DEBUG_PRINTLN("API TLS: 未配置 api.tls_ca_cert，跳过证书校验");
-    }
-    #else
-    // ESP8266 BearSSL 只提供 setTrustAnchors(X509List*)/setFingerprint，没有 setCACert
-    wifiClient->setInsecure();
-    verifyCertificate = false;
-    if (caCertPem.length() > 0) {
-        DEBUG_PRINTLN("API TLS: ESP8266 不支持 PEM 根证书，忽略 api.tls_ca_cert");
+        DEBUG_PRINTLN("API TLS: api.tls_verify=false，跳过证书校验");
     }
     #endif
     
@@ -535,23 +533,13 @@ void APIManager::setProxy(const String& proxyHost, uint16_t proxyPort) {
 
 void APIManager::setCertificateVerify(bool verify) {
     #if PLATFORM_ESP32 || PLATFORM_ESP8266
-    if (!verify) {
-        this->verifyCertificate = false;
-        wifiClient->setInsecure(); // 禁用证书验证
-        DEBUG_PRINTLN("禁用证书验证");
+    this->verifyCertificate = tlsSetup.apply(*wifiClient, caCertPem, verify);
+    if (verifyCertificate) {
+        DEBUG_PRINTLN("启用证书验证");
+    } else if (verify) {
+        DEBUG_PRINTLN("无法启用证书校验（根证书初始化失败），保持不校验");
     } else {
-        #if PLATFORM_ESP32
-        if (caCertPem.length() > 0) {
-            this->verifyCertificate = true;
-            wifiClient->setCACert(caCertPem.c_str());
-            DEBUG_PRINTLN("启用证书验证");
-            return;
-        }
-        #endif
-        // 没有根证书时无法真正校验，拒绝伪启用
-        this->verifyCertificate = false;
-        wifiClient->setInsecure();
-        DEBUG_PRINTLN("未配置 api.tls_ca_cert，无法启用证书校验，保持不校验");
+        DEBUG_PRINTLN("禁用证书验证");
     }
     #endif
 }

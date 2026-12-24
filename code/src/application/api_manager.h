@@ -18,6 +18,7 @@
 
 #include <Arduino.h>
 #include "../coresystem/config.h"
+#include "../coresystem/tls_utils.h"
 
 #if PLATFORM_ESP32
 #include <WiFiClientSecure.h>
@@ -227,7 +228,8 @@ private:
     
     // 配置参数
     bool verifyCertificate;
-    String caCertPem; // api.tls_ca_cert 配置的 PEM 根证书（空=不校验证书）
+    String caCertPem; // api.tls_ca_cert 配置的 PEM 根证书（空=使用内置根证书或按 api.tls_verify 决定）
+    TlsClientSetup tlsSetup;
     String proxyHost;
     uint16_t proxyPort;
     bool useProxy;

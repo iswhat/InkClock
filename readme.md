@@ -129,8 +129,17 @@ python -m platformio run -e nodemcuv2
 - 文档描述必须与代码实测一致，旧结论与实际不符时直接改写。
 - 每次修复后同步更新本说明文档。
 
+## HTTPS/TLS 证书校验
+
+- **默认开启**：`api.tls_verify` 默认 `true`。ESP32 未配置 `api.tls_ca_cert` 时使用内置常用公共根证书（ISRG X1/X2、GTS R1/R3/R4、DigiCert Global Root G2、GlobalSign Root CA - R3、Amazon Root CA 1、USERTrust RSA、Sectigo Public Server Authentication Root R46）。
+- **自定义 CA**：连接私有 CA 或特定服务时，把 `api.tls_ca_cert` 设为 PEM 根证书（可拼接多张）。
+- **ESP8266**：支持 PEM 根证书校验（BearSSL `X509List` + `setTrustAnchors`），但 DRAM 紧张，**不内置**根证书包，需要配置 `api.tls_ca_cert` 才会校验。
+- **时间同步**：证书有效期校验依赖系统时间，固件 NTP 同步成功后会写入系统时钟（`settimeofday`）。
+- **显式关闭**（仅调试）：`api.tls_verify=false`，日志会提示当前跳过校验。
+- **固件更新验签**：ESP32 用 mbedtls、ESP8266 用 BearSSL 做 ECDSA P-256 验签（DER / 64 字节 raw 签名均支持）；验签失败或无法验签一律拒绝安装（fail-closed）。
+
 ## 已知限制
 
-- ESP8266 不支持 ECDSA 验签与 PEM 根证书校验，涉及固件更新验签与 TLS 证书校验的路径在 ESP8266 上保持 **fail-closed**；
 - 插件动态加载在 ESP32 上不可行，Web 端插件新增/删除接口返回 `/plugins?error=unsupported`（在线数据源配置另行提供）；
-- 设备端未配置 `api.tls_ca_cert` 时 HTTPS 请求不校验证书（与历史行为兼容，日志会提示）。
+- 内置根证书是常用公共 CA 的子集，不在列表中的 CA 需自行配置 `api.tls_ca_cert`；ESP8266 未配置 `api.tls_ca_cert` 时按不校验运行（日志提示）；
+- 当前硬件方案仅覆盖 4.2 寸三色墨水屏与 TFT 屏，其它屏型按硬件组合配置器扩展。

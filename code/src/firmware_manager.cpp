@@ -32,7 +32,9 @@
 #include <ESP8266WiFi.h>
 #include <md5.h>
 #include <Hash.h>
-// ESP8266使用WiFiClientSecure的SHA256实现
+#include <bearssl/bearssl_hash.h>
+#include <bearssl/bearssl_ec.h>
+// ESP8266 没有 mbedtls，使用核心自带的 BearSSL 原语做 SHA-256 与 ECDSA P-256 验签
 #endif
 
 // 创建SD对象
@@ -1159,23 +1161,195 @@ bool FirmwareManager::verifyFirmwareSignature(SdFile &file, const String &signat
   return isValid;
 }
 #elif ESP8266
+// ---------------- ESP8266 固件校验（BearSSL 实现） ----------------
+// ESP8266 Arduino core 自带 BearSSL 但没有 mbedtls；这里用 BearSSL 的
+// SHA-256 与 ECDSA P-256 原语实现与 ESP32 等价的验签逻辑（fail-closed）。
+
+static int fwB64Val(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+// 解码 base64（忽略空白与 PEM 包装行），返回实际字节数；失败返回 0
+static size_t fwB64Decode(const char *in, size_t inLen, uint8_t *out, size_t outCap) {
+  uint32_t acc = 0;
+  int bits = 0;
+  size_t o = 0;
+  for (size_t i = 0; i < inLen; i++) {
+    char c = in[i];
+    if (c == '\r' || c == '\n' || c == ' ' || c == '\t') continue;
+    if (c == '-') return 0;  // 未剥离 PEM 头尾行
+    if (c == '=') break;
+    int v = fwB64Val(c);
+    if (v < 0) return 0;
+    acc = (acc << 6) | (uint32_t)v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (o >= outCap) return 0;
+      out[o++] = (uint8_t)((acc >> bits) & 0xFF);
+    }
+  }
+  return o;
+}
+
+// 读取 DER TLV，返回内容起始与长度
+static bool fwDerReadTlv(const uint8_t *der, size_t derLen, size_t &pos,
+                         uint8_t expectedTag, size_t &valPos, size_t &valLen) {
+  if (pos >= derLen || der[pos] != expectedTag) return false;
+  pos++;
+  if (pos >= derLen) return false;
+  size_t len = der[pos++];
+  if (len & 0x80) {
+    size_t n = len & 0x7F;
+    if (n == 0 || n > 3 || pos + n > derLen) return false;
+    len = 0;
+    for (size_t i = 0; i < n; i++) len = (len << 8) | der[pos++];
+  }
+  if (pos + len > derLen) return false;
+  valPos = pos;
+  valLen = len;
+  pos += len;
+  return true;
+}
+
+// 从 PEM "BEGIN PUBLIC KEY" 提取 secp256r1 未压缩公钥点（65 字节 0x04||X||Y）
+static bool fwParseP256PublicKeyPem(const String &pem, uint8_t outPoint[65]) {
+  String b64;
+  b64.reserve(pem.length());
+  int start = 0;
+  while (start < (int)pem.length()) {
+    int nl = pem.indexOf('\n', start);
+    String line = (nl < 0) ? pem.substring(start) : pem.substring(start, nl);
+    line.trim();
+    if (line.length() > 0 && !line.startsWith("-----")) {
+      b64 += line;
+    }
+    if (nl < 0) break;
+    start = nl + 1;
+  }
+  uint8_t der[256];
+  size_t derLen = fwB64Decode(b64.c_str(), b64.length(), der, sizeof(der));
+  if (derLen < 16) return false;
+
+  size_t pos = 0, spos = 0, slen = 0;
+  if (!fwDerReadTlv(der, derLen, pos, 0x30, spos, slen)) return false;
+  size_t p = spos;
+  size_t apos = 0, alen = 0;
+  if (!fwDerReadTlv(der, derLen, p, 0x30, apos, alen)) return false;  // AlgorithmIdentifier
+  size_t bpos = 0, blen = 0;
+  if (!fwDerReadTlv(der, derLen, p, 0x03, bpos, blen)) return false;  // BIT STRING
+  if (blen != 66 || der[bpos] != 0x00 || der[bpos + 1] != 0x04) return false;
+  memcpy(outPoint, &der[bpos + 1], 65);
+  return true;
+}
+
 String FirmwareManager::calculateSHA256(File &file) {
-  // ESP8266不支持SHA256计算，返回空字符串
-  logUpdateStatus("ESP8266 does not support SHA256 calculation");
+  br_sha256_context ctx;
+  br_sha256_init(&ctx);
+  uint8_t buf[512];
   file.seek(0);
-  return "";
+  int n = 0;
+  while ((n = (int)file.read(buf, sizeof(buf))) > 0) {
+    br_sha256_update(&ctx, buf, (size_t)n);
+  }
+  uint8_t hash[32];
+  br_sha256_out(&ctx, hash);
+  file.seek(0);
+
+  char hashHex[65];
+  for (int i = 0; i < 32; i++) {
+    sprintf(&hashHex[i * 2], "%02x", hash[i]);
+  }
+  hashHex[64] = '\0';
+  logUpdateStatus("SHA-256 hash calculated: " + String(hashHex));
+  return String(hashHex);
 }
 
 bool FirmwareManager::verifyFirmwareHash(File &file, const String &expectedHash) {
-  // ESP8266 无硬件 SHA 加速且固件体积受限，改由 TF / HTTP 侧工具预校验；
-  // 设备侧不能「跳过即通过」，返回 false 表示未校验 -> 调用方会拒绝安装。
-  logUpdateStatus("ESP8266 firmware hash verification unavailable; refusing update", ERROR_HASH_MISMATCH);
-  return false;
+  String actualHash = calculateSHA256(file);
+  bool isValid = actualHash.length() == 64 && actualHash.equalsIgnoreCase(expectedHash);
+
+  logUpdateStatus(isValid ? "Firmware hash verification passed" : "Firmware hash verification failed");
+  if (!isValid) {
+    logUpdateStatus("Expected hash: " + expectedHash);
+    logUpdateStatus("Actual hash: " + actualHash);
+  }
+  return isValid;
 }
 
 bool FirmwareManager::verifyFirmwareSignature(File &file, const String &signature, const String &publicKey) {
-  logUpdateStatus("ESP8266 firmware signature verification unavailable; refusing update", ERROR_SIGNATURE_MISMATCH);
-  return false;
+  logUpdateStatus("Starting firmware signature verification");
+
+  String firmwareHash = calculateSHA256(file);
+  if (firmwareHash.length() != 64) {
+    logUpdateStatus("Cannot compute firmware hash for signature verification");
+    file.seek(0);
+    return false;
+  }
+
+  // 十六进制哈希 -> 32 字节
+  uint8_t hashBytes[32];
+  for (int i = 0; i < 32; i++) {
+    char hi = firmwareHash[i * 2];
+    char lo = firmwareHash[i * 2 + 1];
+    auto hexVal = [](char c) -> uint8_t {
+      if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+      if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+      if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+      return 0;
+    };
+    hashBytes[i] = (uint8_t)((hexVal(hi) << 4) | hexVal(lo));
+  }
+
+  // 解码 base64 签名（DER 或 64 字节 raw r||s 均支持）
+  size_t sigCap = (signature.length() / 4) * 3 + 8;
+  if (sigCap < 80) sigCap = 80;
+  uint8_t *sigBuf = (uint8_t *)malloc(sigCap);
+  if (sigBuf == nullptr) {
+    logUpdateStatus("Out of memory for signature buffer");
+    file.seek(0);
+    return false;
+  }
+  size_t sigLen = fwB64Decode(signature.c_str(), signature.length(), sigBuf, sigCap);
+  if (sigLen == 0) {
+    free(sigBuf);
+    logUpdateStatus("Signature is not valid base64");
+    file.seek(0);
+    return false;
+  }
+
+  // 解析内置可信 P-256 公钥
+  uint8_t point[65];
+  if (!fwParseP256PublicKeyPem(publicKey, point)) {
+    free(sigBuf);
+    logUpdateStatus("Failed to parse P-256 public key");
+    file.seek(0);
+    return false;
+  }
+
+  br_ec_public_key pk;
+  memset(&pk, 0, sizeof(pk));
+  pk.curve = BR_EC_secp256r1;
+  pk.q = point;
+  pk.qlen = sizeof(point);
+
+  uint32_t ok = 0;
+  if (sigLen == 64) {
+    ok = br_ecdsa_i15_vrfy_raw(&br_ec_p256_m15, hashBytes, sizeof(hashBytes), &pk, sigBuf, sigLen);
+  } else {
+    ok = br_ecdsa_i15_vrfy_asn1(&br_ec_p256_m15, hashBytes, sizeof(hashBytes), &pk, sigBuf, sigLen);
+  }
+  free(sigBuf);
+  file.seek(0);
+
+  bool isValid = (ok == 1);
+  logUpdateStatus(isValid ? "Firmware signature verification passed" : "Firmware signature verification failed");
+  return isValid;
 }
 #endif
 

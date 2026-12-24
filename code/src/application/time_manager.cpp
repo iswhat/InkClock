@@ -1,4 +1,7 @@
 #include "time_manager.h"
+#if defined(ESP32) || defined(ESP8266)
+#include <sys/time.h>
+#endif
 #include "wifi_manager.h"
 #include "../coresystem/event_bus.h"
 
@@ -327,6 +330,16 @@ void TimeManager::parseNTPTime(uint32_t unixTime) {
   currentTime.second = seconds;
   currentTime.weekday = weekday;
   currentTime.isLeapYear = isLeapYear(years);
+
+  // 把 NTP 时间写入系统时钟：HTTPS/TLS 证书有效期校验依赖系统时间（mbedtls / BearSSL 均如此）
+  #if defined(ESP32) || defined(ESP8266)
+  {
+    struct timeval tv;
+    tv.tv_sec = (time_t)unixTime;
+    tv.tv_usec = 0;
+    settimeofday(&tv, nullptr);
+  }
+  #endif
   
   // 发布时间更新事件（携带当前 TimeData）
   {

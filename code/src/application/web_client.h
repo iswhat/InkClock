@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "../coresystem/config.h"
+#include "../coresystem/tls_utils.h"
 
 #if PLATFORM_ESP32
 #include <WiFiClientSecure.h>
@@ -48,6 +49,7 @@ public:
 private:
   #if PLATFORM_ESP32 || PLATFORM_ESP8266
   WiFiClientSecure client;
+  TlsClientSetup tlsSetup;
   #endif
   String deviceId;
   unsigned long lastRegisterAttempt;

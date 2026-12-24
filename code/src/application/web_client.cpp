@@ -90,20 +90,21 @@ void WebClient::init() {
     DEBUG_PRINTLN("未找到设备ID，将进行注册");
   }
   
-  // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则校验服务器证书，
-  // 否则退回 setInsecure（兼容历史行为）。
+  // TLS 策略：配置了 api.tls_ca_cert（PEM 根证书）则使用它；
+  // 否则 api.tls_verify（默认 true）开启时使用内置根证书；显式 false 才跳过校验。
   #if PLATFORM_ESP32 || PLATFORM_ESP8266
   String caCert = CONFIG_GET_STRING("api.tls_ca_cert", "");
-  #if PLATFORM_ESP32
-  if (caCert.length() > 0) {
-    client.setCACert(caCert.c_str());
+  bool tlsVerify = CONFIG_GET_BOOL("api.tls_verify", true);
+  bool verifying = tlsSetup.apply(client, caCert, tlsVerify);
+  if (verifying) {
+    DEBUG_PRINTLN(strcmp(tlsSetup.source(), "config") == 0
+                      ? "WebClient TLS: 使用配置的根证书校验服务器"
+                      : "WebClient TLS: 使用内置根证书校验服务器");
+  } else if (strcmp(tlsSetup.source(), "no-ca") == 0) {
+    DEBUG_PRINTLN("WebClient TLS: ESP8266 未内置根证书，请配置 api.tls_ca_cert 后启用证书校验");
   } else {
-    client.setInsecure();
+    DEBUG_PRINTLN("WebClient TLS: 未启用证书校验（api.tls_verify=false 或根证书初始化失败）");
   }
-  #else
-  // ESP8266 BearSSL 无 setCACert 接口
-  client.setInsecure();
-  #endif
   #endif
   
   DEBUG_PRINTLN("Web客户端初始化完成");

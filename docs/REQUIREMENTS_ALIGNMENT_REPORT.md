@@ -51,7 +51,7 @@
 
 | 项 | 处理结果 | 提交 |
 |---|---|---|
-| 固件更新 22 处「假设成功」 | 全替换为真实现：`esp_ota_*` 分区/回滚、mbedtls ECDSA 验签（ESP8266 fail-closed）、`esp_task_wdt`、SPIFFS 配置备份 + SHA-256、GPIO34 ADC 电池电压 | `037f535` |
+| 固件更新 22 处「假设成功」 | 全替换为真实现：`esp_ota_*` 分区/回滚、ECDSA P-256 验签（ESP32 mbedtls / ESP8266 BearSSL）、`esp_task_wdt`、SPIFFS 配置备份 + SHA-256、GPIO34 ADC 电池电压 | `037f535` + 本次 |
 | 事件总线订阅侧 | 修 4 处真缺陷（类型混淆、自我订阅、重复订阅、payload=nullptr），并新增 3 个事件枚举后启用订阅 | `4460e46` |
 | 配置备份 / 恢复 | 真读写真写 SPIFFS/SD（校验写入字节数），`importConfigFromJson` 真解析，`SDCardConfigStorage` 全部补真实实现 | `3252742` |
 | WiFi 密码 AES 加密 | 新增 `coresystem/security_utils`：设备唯一随机密钥 + AES-256-CBC + PKCS7 + 随机 IV，`ENC1:` 前缀；旧明文兼容 | `7d6eea9` |
@@ -66,13 +66,13 @@
 | 在线插件获取 / 手工添加插件 | PHP 后台已完整实现（`PluginController` 15 个方法 + `plugins.html` 前端页 + `/api/plugin` 系列路由）；设备端按 v1.6.0 走「编译期注册 + 运行期配置」 | — |
 | 电子价签屏 / 二手阅读器屏 | 需求文档已删除（无驱动实现） | `70fcd70` |
 | 固件更新状态显示 | `/api/firmware/status`（status/progress/error_code）已有；`getStatus()`/`getProgress()` | `037f535` |
+| HTTPS 证书校验 / 根证书 | 新增 `coresystem/tls_utils` + `tls_roots.h`：`api.tls_verify` 默认 true，ESP32 未配 `api.tls_ca_cert` 时用内置常用根证书；ESP8266 支持 PEM 根证书（`setTrustAnchors`）；配置项已注册；NTP 同步后写系统时钟 | 本次 |
 | 插件安装/卸载、插件更新 | 需求改为编译期注册模型，已废除这两条 | `70fcd70` |
 
 ### 仍客观未处理的（非需求范围内）
 
 | 项 | 说明 |
 |---|---|
-| `api_manager.cpp:30` `verifyCertificate = false` | 自签证书调试用，可在配置中打开；需产品决策 |
 | `camera_manager.cpp:286` 注释 | 摄像头模块未在需求范围 |
 | 性能实测（启动耗时 / 续航 / 稳定性） | 无实物硬件，无法验证 |
 | 12.48 英寸屏 / NRF52 / STM32 / RP2040 | 需求文档已删除这些条目 |
