@@ -210,7 +210,7 @@ void ConfigManager::registerDefaultConfigItems() {
     
     // 天气配置
     registerConfigItem("api.tls_verify", "true", "HTTPS 证书校验（false 关闭，不推荐）", CONFIG_LEVEL_PERSISTENT);
-    registerConfigItem("api.tls_ca_cert", "", "自定义 HTTPS 根证书（PEM，留空用内置根证书）", CONFIG_LEVEL_PERSISTENT);
+    registerConfigItem("api.tls_ca_cert", "", "自定义 HTTPS 根证书（PEM，留空用内置根证书：ESP32 10 张常用 CA / ESP8266 精简 2 张）", CONFIG_LEVEL_PERSISTENT);
     registerConfigItem("weather.api_key", "", "天气API密钥", CONFIG_LEVEL_PERSISTENT);
     registerConfigItem("weather.city_id", "", "城市ID", CONFIG_LEVEL_PERSISTENT);
     registerConfigItem("weather.update_interval", "1800", "天气更新间隔(秒)", CONFIG_LEVEL_PERSISTENT);

@@ -22,7 +22,15 @@
 | 无自动化测试 | 新增 `webserver_php/tests/run_unit_tests.php`：路由表→控制器方法校验、网关与 JWT 单测、前端静态引用完整性与本轮安全/移动端回归断言，无需服务器/数据库 | 实跑 32/32 通过 |
 | temp 排查脚本 | `_chk_*.py`、`_fix_frontend.py`、`_split_gateway.php` 等移入 `temp/_trash/` | `temp/` 仅剩既有平台测试脚本 |
 
-仍未关闭（需要外部条件或用户确认）：无实物硬件的性能/续航实测、ESP8266 不内置根证书包（已文档化，配 `api.tls_ca_cert` 即校验）、硬件扩展项（需求文档已删，未写代码）、`.git` 历史约 238MB 清理（不可逆，待用户确认）。
+## 2026-12-25 第二轮关闭
+
+| 遗留项 | 处理方式 |
+|---|---|
+| ESP8266 无内置根证书 | 新增 `tls_roots_esp8266.h`（ISRG Root X1 + GTS Root R1 精简 2 张），默认 `INKCLOCK_ESP8266_BUILTIN_CA=1`，`api.tls_ca_cert` 仍优先，可用 `-DINKCLOCK_ESP8266_BUILTIN_CA=0` 关闭 |
+| 硬件扩展项（电子价签/二手阅读器屏） | 需求文档 v1.6.0 已删除，代码不实现；在需求对齐报告中标记为「已关闭（需求已删除）」 |
+| 无实物硬件的启动/稳定性实测 | 用本地 QEMU 仿真（`scripts/perf_sim.py`）跑启动耗时分解与稳定运行时长/重启检测，并借此修复了 `FirmwareManager` 静态构造期调用 `Serial` 导致启动即崩溃的真实缺陷 |
+| `.git` 历史 238MB 清理 | 已重写历史剔除已移除的 qemu/pio 构建产物/安装包大对象，并强制推送 `main` |
+
 
 
 

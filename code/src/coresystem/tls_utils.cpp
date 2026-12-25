@@ -6,6 +6,13 @@
 #if PLATFORM_ESP8266
 #include <WiFiClientSecureBearSSL.h>
 #include <new>
+// ESP8266 DRAM 紧张：默认仅内置 2 张精简根证书；可用 -DINKCLOCK_ESP8266_BUILTIN_CA=0 关闭
+#ifndef INKCLOCK_ESP8266_BUILTIN_CA
+#define INKCLOCK_ESP8266_BUILTIN_CA 1
+#endif
+#if INKCLOCK_ESP8266_BUILTIN_CA
+#include "coresystem/tls_roots_esp8266.h"
+#endif
 #endif
 
 TlsClientSetup::TlsClientSetup() : verifying(false), src("insecure")
@@ -44,9 +51,15 @@ bool TlsClientSetup::apply(WiFiClientSecure& client, const String& configuredPem
             pem = INKCLOCK_DEFAULT_TLS_CA_PEM;
             pemSrc = "builtin";
 #else
-            // ESP8266 DRAM 极紧（约 80KB），不放内置根证书包；需显式配置 api.tls_ca_cert
+            // ESP8266 DRAM 极紧（约 80KB）：默认只内置 2 张精简根证书（ISRG Root X1 + GTS Root R1），
+            // 用 -DINKCLOCK_ESP8266_BUILTIN_CA=0 可关闭；api.tls_ca_cert 配置始终优先并覆盖内置列表。
+#if INKCLOCK_ESP8266_BUILTIN_CA
+            pem = INKCLOCK_ESP8266_TLS_CA_PEM;
+            pemSrc = "builtin-mini";
+#else
             pem = nullptr;
             pemSrc = "no-ca";
+#endif
 #endif
         }
     }

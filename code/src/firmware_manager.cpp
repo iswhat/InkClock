@@ -1376,7 +1376,8 @@ bool FirmwareManager::getFirmwareSignatureInfo(const JsonObject &jsonDoc, String
 }
 
 PartitionType FirmwareManager::getCurrentPartition() {
-  logUpdateStatus("Getting current partition");
+  // 注意：构造函数会调用本函数。C++ 全局对象构造期 Arduino Serial 尚未初始化，
+  // 这里绝不能调用 logUpdateStatus/Serial.print（ESP32 会直接 LoadProhibited 崩溃）。
 #ifdef ESP32
   // 真实分区：读取当前运行的 OTA 槽（app0 或 app1）
   const esp_partition_t* running = esp_ota_get_running_partition();

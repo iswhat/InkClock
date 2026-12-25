@@ -83,6 +83,7 @@
 
 - 虚拟显示：固件侧虚拟显示驱动把 2bpp 帧缓冲经串口导出，主机侧脚本渲染成 PNG 并叠加系统字体文字，用于无实物验证界面。
 - Wokwi / QEMU 仿真环境与操作说明见 `docs/SIMULATION.md`、`docs/WOKWI_VSCODE_SETUP.md`、`docs/SIMULATOR_STRATEGY.md`。
+  - 无实物时的启动/稳定性回归：`python scripts/perf_sim.py`（QEMU + `esp32-qemu` 环境）；实测基线见 `docs/SIMULATION_PERF.md`。
 - 固件验证是三级判定：**L1 编译通过 / L2 启动断言通过 / L3 行为（帧缓冲/串口）符合预期**。
 
 ---
@@ -141,7 +142,7 @@ python -m platformio run -e nodemcuv2
 
 - **默认开启**：`api.tls_verify` 默认 `true`。ESP32 未配置 `api.tls_ca_cert` 时使用内置常用公共根证书（ISRG X1/X2、GTS R1/R3/R4、DigiCert Global Root G2、GlobalSign Root CA - R3、Amazon Root CA 1、USERTrust RSA、Sectigo Public Server Authentication Root R46）。
 - **自定义 CA**：连接私有 CA 或特定服务时，把 `api.tls_ca_cert` 设为 PEM 根证书（可拼接多张）。
-- **ESP8266**：支持 PEM 根证书校验（BearSSL `X509List` + `setTrustAnchors`），但 DRAM 紧张，**不内置**根证书包，需要配置 `api.tls_ca_cert` 才会校验。
+- **ESP8266**：支持 PEM 根证书校验（BearSSL `X509List` + `setTrustAnchors`）；DRAM 紧张，默认内置精简根证书（ISRG Root X1 + GTS Root R1，占 Flash ~3.8KB），可配 `api.tls_ca_cert` 覆盖；可用 `-DINKCLOCK_ESP8266_BUILTIN_CA=0` 关闭内置证书（回到仅配置时校验）。
 - **时间同步**：证书有效期校验依赖系统时间，固件 NTP 同步成功后会写入系统时钟（`settimeofday`）。
 - **显式关闭**（仅调试）：`api.tls_verify=false`，日志会提示当前跳过校验。
 - **固件更新验签**：ESP32 用 mbedtls、ESP8266 用 BearSSL 做 ECDSA P-256 验签（DER / 64 字节 raw 签名均支持）；验签失败或无法验签一律拒绝安装（fail-closed）。
@@ -149,5 +150,5 @@ python -m platformio run -e nodemcuv2
 ## 已知限制
 
 - 插件动态加载在 ESP32 上不可行，Web 端插件新增/删除接口返回 `/plugins?error=unsupported`（在线数据源配置另行提供）；
-- 内置根证书是常用公共 CA 的子集，不在列表中的 CA 需自行配置 `api.tls_ca_cert`；ESP8266 未配置 `api.tls_ca_cert` 时按不校验运行（日志提示）；
+- 内置根证书是常用公共 CA 的子集（ESP32 10 张；ESP8266 精简 2 张），不在列表中的 CA 需自行配置 `api.tls_ca_cert`；ESP8266 关闭内置证书且未配置 `api.tls_ca_cert` 时按不校验运行（日志提示）；
 - 当前硬件方案仅覆盖 4.2 寸三色墨水屏与 TFT 屏，其它屏型按硬件组合配置器扩展。

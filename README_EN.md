@@ -76,6 +76,7 @@ Open `hardware/hardware_selector.html` in a browser, tick mainboard / display / 
 
 - Virtual display: a firmware-side driver exports a 2bpp frame buffer over serial; host scripts render it to PNG and overlay system-font text — UI verification without hardware.
 - Wokwi / QEMU setup: see `docs/SIMULATION.md`, `docs/WOKWI_VSCODE_SETUP.md`, `docs/SIMULATOR_STRATEGY.md`.
+- Without hardware, run boot/stability regression with `python scripts/perf_sim.py` (QEMU, `esp32-qemu` env); baseline results in `docs/SIMULATION_PERF.md`.
 - Firmware verification is three-level: **L1 compiles / L2 boot assertions pass / L3 behavior (frame buffer / serial) matches expectation**.
 
 ---
@@ -134,7 +135,7 @@ Both backends share the same API contract; switching is just a URL change on the
 
 - **Enabled by default**: `api.tls_verify` defaults to `true`. On ESP32, when `api.tls_ca_cert` is not set, a built-in bundle of common public root CAs is used (ISRG X1/X2, GTS R1/R3/R4, DigiCert Global Root G2, GlobalSign Root CA - R3, Amazon Root CA 1, USERTrust RSA, Sectigo Public Server Authentication Root R46).
 - **Custom CA**: for private or specific services, set `api.tls_ca_cert` to a PEM root certificate (multiple certificates may be concatenated).
-- **ESP8266**: PEM root-CA validation is supported (BearSSL `X509List` + `setTrustAnchors`), but due to tight DRAM no root bundle is built in — set `api.tls_ca_cert` to enable validation.
+- **ESP8266**: PEM root-CA validation is supported (BearSSL `X509List` + `setTrustAnchors`). Due to tight DRAM only a compact built-in bundle is included (ISRG Root X1 + GTS Root R1, ~3.8KB flash); `api.tls_ca_cert` overrides it, and `-DINKCLOCK_ESP8266_BUILTIN_CA=0` disables the built-in bundle (validation then requires `api.tls_ca_cert`).
 - **Time sync**: certificate validity checks require system time; after an NTP sync succeeds the firmware writes the time to the system clock (`settimeofday`).
 - **Explicit opt-out** (debug only): set `api.tls_verify=false` (a log line states validation is skipped).
 - **Firmware update signatures**: ECDSA P-256 via mbedtls on ESP32 and BearSSL on ESP8266 (DER and 64-byte raw signatures supported); a failed or unavailable verification always rejects installation (fail-closed).
@@ -142,5 +143,5 @@ Both backends share the same API contract; switching is just a URL change on the
 ## Known limitations
 
 - Dynamic plugin loading is not feasible on ESP32; Web plugin create/delete endpoints return `/plugins?error=unsupported` (online data-source configuration is provided separately).
-- The built-in root bundle is a subset of common public CAs; other CAs require configuring `api.tls_ca_cert`. Without `api.tls_ca_cert`, ESP8266 runs without certificate validation (logged).
+- The built-in root bundle is a subset of common public CAs (10 roots on ESP32, 2 compact roots on ESP8266); other CAs require configuring `api.tls_ca_cert`. If the ESP8266 built-in bundle is disabled and `api.tls_ca_cert` is empty, it runs without certificate validation (logged).
 - The current hardware lineup covers the 4.2-inch tri-color e-paper and TFT displays; other panel types are extended through the hardware selector.

@@ -17,7 +17,9 @@ class X509List;
 /**
  * 统一的 HTTPS 客户端证书校验策略：
  *   - 配置了 api.tls_ca_cert（自定义 PEM，可包含多张根证书）时使用该证书；
- *   - 否则在 api.tls_verify（默认 true）开启时使用内置常用根证书（tls_roots.h）；
+ *   - 否则在 api.tls_verify（默认 true）开启时使用内置根证书：
+ *     ESP32 用 tls_roots.h（10 张常用 CA），ESP8266 用 tls_roots_esp8266.h（精简 2 张，
+ *     可用 -DINKCLOCK_ESP8266_BUILTIN_CA=0 关闭）；
  *   - api.tls_verify=false 时退回 setInsecure（明确显式关闭，日志会提示）。
  *
  * ESP32 通过 setCACert() 传入 PEM；ESP8266 通过 BearSSL::X509List +
@@ -33,7 +35,7 @@ public:
     bool apply(WiFiClientSecure& client, const String& configuredPem, bool verifyEnabled);
 #endif
     bool isVerifying() const { return verifying; }
-    /** "config" / "builtin" / "insecure" / "failed" */
+    /** "config" / "builtin" / "builtin-mini" / "no-ca" / "insecure" / "failed" */
     const char* source() const { return src; }
 
 private:
