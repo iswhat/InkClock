@@ -21,6 +21,7 @@ python scripts/perf_sim.py --parse-log temp/qemu_esp32-qemu.log
 | 编译 | `esp32-qemu` SUCCESS，RAM 23.1% / Flash 95.5%（1689080 B） |
 | 启动链路 | `setup()` → `coreSystem->init()` 返回 1 → `FirmwareManager` 初始化 → 核心管理器 → `显示管理器初始化完成` → `===== 初始化完成 =====` |
 | 固件内部 Boot time | 21480 ms（第二次启动，SPIFFS 已持久化；QEMU 指令级执行，**不等同真机**） |
+| `perf_sim.py` 实跑（`--seconds 420 --soak 20`） | setup 4.7s → `coreSystem->init()` 返回 26.6s（阶段耗时 21.7s）→ `===== 初始化完成 =====` 261.9s（主要消耗在无墨水屏模型导致的 9 次 `Busy Timeout!` 等待）；soak 实际 60.0s（串口无新输出时 readline 阻塞，实际时长不小于请求值），崩溃/复位痕迹 0，结论 **PASS** |
 | 串口异常 | 0 次 Guru Meditation / WDT / 复位；9 次 `Busy Timeout!` 来自 QEMU 没有墨水屏 BUSY 引脚模型，属于仿真环境限制 |
 | 修复的真实缺陷 | 首次在 QEMU 启动即崩溃：`FirmwareManager` 全局对象构造期调用 `getCurrentPartition()` → `logUpdateStatus()` → `Serial.println()`，此时 Arduino Serial 尚未初始化，`LoadProhibited`。已移除构造函数路径上的日志调用，修复后正常启动 |
 
