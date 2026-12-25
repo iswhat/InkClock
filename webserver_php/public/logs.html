@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统日志 - InkClock</title>
+    <!-- Google Font: Source Sans Pro -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Theme style -->
+    <link rel="stylesheet" href="adminlte/css/adminlte.min.css">
+    <link rel="stylesheet" href="css/mobile-adaptation.css">
+</head>
+<body class="hold-transition sidebar-mini">
+    <div class="wrapper">
+        <!-- Navbar -->
+        <nav class="main-header navbar navbar-expand navbar-white navbar-light">
+            <ul class="navbar-nav">
+                <li class="nav-item">
+                    <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
+                </li>
+                <li class="nav-item d-none d-sm-inline-block">
+                    <a href="dashboard.html" class="nav-link">仪表盘</a>
+                </li>
+            </ul>
+            <ul class="navbar-nav ml-auto">
+                <li class="nav-item">
+                    <a class="nav-link" href="dashboard.html"><i class="fas fa-home"></i></a>
+                </li>
+            </ul>
+        </nav>
+
+        <!-- Main Sidebar Container -->
+        <aside class="main-sidebar sidebar-dark-primary elevation-4">
+            <a href="dashboard.html" class="brand-link">
+                <img src="adminlte/img/AdminLTELogo.png" alt="InkClock Logo" class="brand-image img-circle elevation-3" style="opacity: .8">
+                <span class="brand-text font-weight-light">InkClock</span>
+            </a>
+            <div class="sidebar">
+                <div class="user-panel mt-3 pb-3 mb-3 d-flex">
+                    <div class="image">
+                        <img src="adminlte/img/avatar.png" class="img-circle elevation-2" alt="User Image">
+                    </div>
+                    <div class="info">
+                        <a href="#" class="d-block" id="sidebar-user-name">用户</a>
+                    </div>
+                </div>
+                <nav class="mt-2"></nav>
+            </div>
+        </aside>
+
+        <div class="content-wrapper">
+            <div class="content-header">
+                <div class="container-fluid">
+                    <div class="row mb-2">
+                        <div class="col-sm-6">
+                            <h1 class="m-0">系统日志</h1>
+                        </div>
+                        <div class="col-sm-6">
+                            <ol class="breadcrumb float-sm-right">
+                                <li class="breadcrumb-item"><a href="dashboard.html">首页</a></li>
+                                <li class="breadcrumb-item active">系统日志</li>
+                            </ol>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="content">
+                <div class="container-fluid">
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="small-box bg-info">
+                                <div class="inner">
+                                    <h3 id="log-size">-</h3>
+                                    <p>日志总大小</p>
+                                </div>
+                                <div class="icon"><i class="fas fa-file-alt"></i></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="small-box bg-warning">
+                                <div class="inner">
+                                    <h3 id="last-rotation">-</h3>
+                                    <p>最近轮转</p>
+                                </div>
+                                <div class="icon"><i class="fas fa-history"></i></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="small-box bg-danger">
+                                <div class="inner">
+                                    <h3 id="error-count">0</h3>
+                                    <p>最近错误</p>
+                                </div>
+                                <div class="icon"><i class="fas fa-exclamation-triangle"></i></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-fire mr-1"></i>高频错误</h3>
+                            <div class="card-tools">
+                                <button type="button" class="btn btn-sm btn-primary" id="refresh-logs-btn">
+                                    <i class="fas fa-sync-alt"></i> 刷新
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body table-responsive p-0">
+                            <table class="table table-hover text-nowrap">
+                                <thead>
+                                    <tr><th>错误信息</th><th style="width:100px">次数</th></tr>
+                                </thead>
+                                <tbody id="top-errors-body">
+                                    <tr><td colspan="2" class="text-center text-muted">加载中...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-exclamation-circle mr-1"></i>最近错误</h3>
+                        </div>
+                        <div class="card-body table-responsive p-0">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr><th style="width:180px">时间</th><th style="width:160px">文件</th><th>信息</th></tr>
+                                </thead>
+                                <tbody id="recent-errors-body">
+                                    <tr><td colspan="3" class="text-center text-muted">加载中...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-exclamation-triangle mr-1"></i>最近警告</h3>
+                        </div>
+                        <div class="card-body table-responsive p-0">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr><th style="width:180px">时间</th><th style="width:160px">文件</th><th>信息</th></tr>
+                                </thead>
+                                <tbody id="recent-warnings-body">
+                                    <tr><td colspan="3" class="text-center text-muted">加载中...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="main-footer">
+            <div class="float-right d-none d-sm-inline"><b>版本</b> 1.0.0</div>
+            <strong>Copyright &copy; 2026 <a href="#">InkClock</a>.</strong> All rights reserved.
+        </footer>
+    </div>
+
+    <script src="js/security.js"></script>
+    <script src="adminlte/plugins/jquery/jquery.min.js"></script>
+    <script src="adminlte/plugins/bootstrap/js/bootstrap.min.js"></script>
+    <script src="adminlte/js/adminlte.min.js"></script>
+    <script src="js/menu.js"></script>
+    <script>
+        function escText(v) {
+            return (window.esc ? window.esc(v) : String(v == null ? '' : v));
+        }
+
+        function renderLogTable(tbodyId, rows, emptyText) {
+            const tbody = document.getElementById(tbodyId);
+            if (!rows || rows.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" class="text-center text-muted">${escText(emptyText)}</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = rows.map(function (r) {
+                return `<tr><td>${escText(r.timestamp || '-')}</td><td>${escText(r.file || '-')}</td><td style="white-space:normal;word-break:break-all;">${escText(r.message || '')}</td></tr>`;
+            }).join('');
+        }
+
+        async function loadLogs() {
+            try {
+                const resp = await apiCall('/api/monitoring/logs');
+                const data = (resp && resp.data) ? resp.data : {};
+                document.getElementById('log-size').textContent = data.log_size || '0MB';
+                document.getElementById('last-rotation').textContent = data.last_log_rotation || '无';
+                const errors = data.recent_errors || [];
+                const warnings = data.recent_warnings || [];
+                const topErrors = data.top_errors || [];
+                document.getElementById('error-count').textContent = errors.length;
+
+                const topBody = document.getElementById('top-errors-body');
+                if (topErrors.length === 0) {
+                    topBody.innerHTML = '<tr><td colspan="2" class="text-center text-muted">暂无高频错误</td></tr>';
+                } else {
+                    topBody.innerHTML = topErrors.map(function (t) {
+                        const msg = (typeof t === 'string') ? t : (t.message || t.error || JSON.stringify(t));
+                        const cnt = (typeof t === 'object' && t) ? (t.count != null ? t.count : (t.occurrences != null ? t.occurrences : '-')) : '-';
+                        return `<tr><td style="white-space:normal;word-break:break-all;">${escText(msg)}</td><td>${escText(cnt)}</td></tr>`;
+                    }).join('');
+                }
+                renderLogTable('recent-errors-body', errors, '暂无错误日志');
+                renderLogTable('recent-warnings-body', warnings, '暂无警告日志');
+            } catch (error) {
+                console.error('加载日志失败:', error);
+                ['top-errors-body', 'recent-errors-body', 'recent-warnings-body'].forEach(function (id) {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.innerHTML = `<tr><td colspan="3" class="text-center text-danger">${escText('加载失败: ' + (error.message || '未知错误'))}</td></tr>`;
+                    }
+                });
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            initMenu('logs.html');
+            checkLoginStatus();
+            loadLogs();
+            const btn = document.getElementById('refresh-logs-btn');
+            if (btn) btn.addEventListener('click', loadLogs);
+        });
+    </script>
+</body>
+</html>

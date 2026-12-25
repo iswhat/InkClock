@@ -106,6 +106,25 @@ function initMenu(activePage) {
     if (sidebarMenu) {
         sidebarMenu.innerHTML = menuTemplate;
     }
+
+    // 移动端侧边栏开关：mobile-adaptation.css 依赖 .main-sidebar.open
+    const pushmenuBtn = document.querySelector('[data-widget="pushmenu"]');
+    const sidebarEl = document.querySelector('.main-sidebar');
+    if (pushmenuBtn && sidebarEl && !pushmenuBtn.dataset.inkclockBound) {
+        pushmenuBtn.dataset.inkclockBound = '1';
+        pushmenuBtn.addEventListener('click', function (e) {
+            if (window.matchMedia('(max-width: 768px)').matches) {
+                e.preventDefault();
+                e.stopPropagation();
+                sidebarEl.classList.toggle('open');
+            }
+        });
+        sidebarEl.addEventListener('click', function (e) {
+            if (e.target.closest('a.nav-link')) {
+                sidebarEl.classList.remove('open');
+            }
+        });
+    }
     
     // 设置当前页面为活动状态
     if (activePage) {
@@ -211,12 +230,21 @@ function showNotification(message, type = 'info') {
     const notification = document.createElement('div');
     notification.className = `alert alert-${type} alert-dismissible fade show`;
     notification.role = 'alert';
-    notification.innerHTML = `
-        <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}"></i> ${message}
-        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
-            <span aria-hidden="true">&times;</span>
-        </button>
-    `;
+    // 用 DOM 节点 + textContent 写入消息，避免把不可信文本拼进 innerHTML
+    const icon = document.createElement('i');
+    icon.className = `fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}`;
+    notification.appendChild(icon);
+    notification.appendChild(document.createTextNode(' ' + String(message) + ' '));
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'close';
+    closeBtn.setAttribute('data-dismiss', 'alert');
+    closeBtn.setAttribute('aria-label', 'Close');
+    const closeX = document.createElement('span');
+    closeX.setAttribute('aria-hidden', 'true');
+    closeX.textContent = '\u00d7';
+    closeBtn.appendChild(closeX);
+    notification.appendChild(closeBtn);
     notification.style.position = 'fixed';
     notification.style.top = '20px';
     notification.style.right = '20px';

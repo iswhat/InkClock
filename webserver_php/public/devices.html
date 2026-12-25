@@ -1151,10 +1151,30 @@
             }
         }
 
-        // 编辑设备
+        // 编辑设备（修改设备名称/昵称）
         async function editDevice(deviceId) {
-            // 这里可以实现编辑设备的逻辑
-            alert('编辑设备功能待实现: ' + deviceId);
+            try {
+                const detail = await apiCall(`/api/device/${encodeURIComponent(deviceId)}`);
+                const device = (detail && detail.data) ? detail.data : {};
+                const currentName = device.device_name || device.nickname || '';
+                const input = prompt('请输入新的设备名称', currentName);
+                if (input === null) return; // 用户取消
+                const newName = input.trim();
+                if (!newName) {
+                    alert('设备名称不能为空');
+                    return;
+                }
+                await apiCall('/api/user/device', {
+                    method: 'PUT',
+                    body: JSON.stringify({ device_id: deviceId, nickname: newName })
+                });
+                $('#device-detail-modal').modal('hide');
+                loadDevices();
+                alert('设备名称已更新');
+            } catch (error) {
+                console.error('编辑设备错误:', error);
+                alert('编辑设备失败: ' + error.message);
+            }
         }
 
         // 删除设备

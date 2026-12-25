@@ -4,12 +4,11 @@
  */
 
 // 缓存名称和版本
-const CACHE_NAME = 'inkclock-cache-v2';
-const DYNAMIC_CACHE_NAME = 'inkclock-dynamic-cache-v2';
+const CACHE_NAME = 'inkclock-cache-v3';
+const DYNAMIC_CACHE_NAME = 'inkclock-dynamic-cache-v3';
 
-// 需要缓存的资源列表
+// 需要缓存的资源列表（仅本地上线存在的资源，避免 addAll 因 404/CDN 失败）
 const ASSETS_TO_CACHE = [
-    // 主页面
     '/',
     '/index.html',
     '/login.html',
@@ -20,22 +19,26 @@ const ASSETS_TO_CACHE = [
     '/notifications.html',
     '/profile.html',
     '/settings.html',
-    
-    // PWA 相关文件
+    '/system.html',
+    '/firmware.html',
+    '/plugins.html',
+    '/groups.html',
+    '/tags.html',
+    '/users.html',
+    '/api-docs.html',
+    '/config.html',
+
     '/manifest.json',
     '/service-worker.js',
-    
-    // 优化后的资源
-    '/dist/app.min.css',
-    '/dist/app.min.js',
     '/js/menu.js',
-    
-    // 关键图片
+    '/js/security.js',
+    '/css/mobile-adaptation.css',
+    '/adminlte/css/adminlte.min.css',
+    '/adminlte/plugins/jquery/jquery.min.js',
+    '/adminlte/plugins/bootstrap/js/bootstrap.min.js',
+    '/adminlte/js/adminlte.min.js',
     '/adminlte/img/AdminLTELogo.png',
     '/adminlte/img/avatar.png',
-    
-    // 字体图标
-    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'
 ];
 
 // 不应该缓存的URL模式
