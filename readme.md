@@ -41,8 +41,16 @@
 ### 2. PHP 后端（`webserver_php/`）
 
 - 原生 PHP + SQLite，Web 根目录为 `webserver_php/public/`（`public/index.php` 为前端控制器，`public/router.php` 可用于 PHP 内置服务器）。
-- 前端管理后台是一组静态页面（`public/*.html`）：登录/注册、设备、设备屏幕、消息、通知、分组、标签、固件、插件、用户、系统设置等。
+- 前端管理后台是一组静态页面（`public/*.html`）：登录/注册、设备、设备屏幕、消息、通知、分组、标签、固件、插件、用户、系统设置、系统日志（`logs.html`）等；所有管理页共用 `js/security.js`（HTML 转义 + 把 URL 查询串里的 `api_key` 自动迁移到 `Authorization: Bearer` 头）与 `css/mobile-adaptation.css`（移动端侧栏开关由 `js/menu.js` 绑定）。
+- 后端路由/控制器职责拆分：`ApiGatewayController` 主类只保留入口与共享状态，缓存/请求校验/路由转发/JWT/负载与熔断/会话/可观测性/插件配置 8 类职责分别在 `src/Controller/ApiGateway/*Trait.php`。
 - 鉴权：JWT（HS256，恒定时间校验、强制 `exp`）+ 设备 API Key；白名单放行公开接口后统一强制校验。
+- 本地自动化测试（无需启动服务器/数据库）：
+
+  ```bat
+  tools\php\php.exe webserver_php\tests\run_unit_tests.php
+  ```
+
+  覆盖路由表→控制器方法存在性、网关拆分与 JWT/权限单测、前端静态引用完整性、安全/移动端回归约束。
 - 启动方式（本地开发）：
 
   ```bat
@@ -124,7 +132,7 @@ python -m platformio run -e nodemcuv2
 
 ## 开发约定
 
-- 源码文件统一 UTF-8；改动后必须通过对应检查：固件三环境编译（`esp32-wroom-32` / `esp32-virt` / `nodemcuv2`）、Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`、PHP `php -l`。
+- 源码文件统一 UTF-8；改动后必须通过对应检查：固件三环境编译（`esp32-wroom-32` / `esp32-virt` / `nodemcuv2`）、Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`、PHP `php -l` + `tests/run_unit_tests.php`。
 - 不把 `credential / token / API key / password / 连接串` 等 secret 写入仓库任何文件；本地密钥放 `.dev.vars`、`.env`（均不入库）。
 - 文档描述必须与代码实测一致，旧结论与实际不符时直接改写。
 - 每次修复后同步更新本说明文档。

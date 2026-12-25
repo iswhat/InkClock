@@ -34,8 +34,16 @@ The repository contains the whole production chain: **firmware → hardware conf
 ### 2. PHP backend (`webserver_php/`)
 
 - Vanilla PHP + SQLite. Document root is `webserver_php/public/` (`public/index.php` front controller, `public/router.php` for the built-in server).
-- Admin UI is a set of static pages (`public/*.html`): login/register, devices, device screens, messages, notifications, groups, tags, firmware, plugins, users, system settings.
+- Admin UI is a set of static pages (`public/*.html`): login/register, devices, device screens, messages, notifications, groups, tags, firmware, plugins, users, system settings and system logs (`logs.html`). Every admin page loads `js/security.js` (HTML escaping + automatically moves `api_key` from the URL query string into the `Authorization: Bearer` header) and `css/mobile-adaptation.css` (the mobile sidebar toggle is wired in `js/menu.js`).
+- The gateway controller is split by responsibility: `ApiGatewayController` keeps the entry point and shared state, while cache, request guard, routing, JWT, resilience, session, observability and plugin/config live in `src/Controller/ApiGateway/*Trait.php`.
 - Auth: JWT (HS256, constant-time verification, `exp` mandatory) + per-device API keys; public endpoints are whitelisted explicitly, everything else is authenticated.
+- Local automated tests (no server or database required):
+
+  ```bat
+  tools\php\php.exe webserver_php\tests\run_unit_tests.php
+  ```
+
+  Covers route→controller method existence, gateway split & JWT/permission unit tests, frontend static reference integrity, and security/mobile regression constraints.
 - Run locally:
 
   ```bat
@@ -117,7 +125,7 @@ Both backends share the same API contract; switching is just a URL change on the
 
 ## Development conventions
 
-- All sources are UTF-8. Every change must pass: firmware builds for `esp32-wroom-32` / `esp32-virt` / `nodemcuv2`; Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`; PHP `php -l`.
+- All sources are UTF-8. Every change must pass: firmware builds for `esp32-wroom-32` / `esp32-virt` / `nodemcuv2`; Worker `npx tsc --noEmit` + `scripts/test_worker_e2e.py`; PHP `php -l` + `tests/run_unit_tests.php`.
 - Never commit secrets (credentials, tokens, API keys, passwords, connection strings). Local secrets go to `.dev.vars` / `.env`, both untracked.
 - Documentation must match the actual code; rewrite stale statements instead of keeping them.
 - Update the READMEs whenever a change affects behavior or usage.

@@ -6,6 +6,26 @@
 > 规模：固件 51,783 行 / PHP 21,128 行 / Worker 4,543 行 TS / 前端 20,054 行
 
 
+## 2026-12-25 遗留项关闭
+
+本轮按「前端 → PHP → 验证」逐项收口，均已落到源码并通过 `tools/php/php.exe webserver_php/tests/run_unit_tests.php`（32 项全过）：
+
+| 遗留项 | 处理方式 | 验证 |
+|---|---|---|
+| 系统日志菜单死链 | 新增 `public/logs.html`，调用 `GET /api/monitoring/logs` 展示日志大小/轮转/高频错误/最近错误与警告，引入 security.js / menu.js / 移动端样式 | 单测校验 menu.js 所有 `.html` 链接存在 + 页面资源引用存在 |
+| mobile-adaptation.css 覆盖面 | 补引入到 system / config / api-docs / index / register / offline / device-web-guide / firmware-ui-preview / device-screen-ui；`menu.js` 绑定 `[data-widget="pushmenu"]` 在 ≤768px 切换 `.main-sidebar.open`，点击菜单项自动收起 | 单测校验核心页面均引入 CSS、menu.js 含 `.open` 切换 |
+| showNotification XSS | 改为 DOM 节点 + `textContent` 写入消息，不再拼 `innerHTML` | 单测校验 `createTextNode` 且无 `${message}` 模板 |
+| api_key 出现在 URL | `security.js` 全局包装 `fetch`：自动剥离查询串里的 `api_key` 并转成 `Authorization: Bearer` 头（中间件已支持）；`system.html` 补引 security.js，覆盖全部 8 个仍拼 `api_key=` 的页面（84 处） | 单测校验所有相关页面均加载 security.js；明文 `localStorage` 存 key 属 P2 架构项，暂保留 |
+| service-worker 预缓存不一致 | 缓存版本升到 v3，列表改为真实存在的本地页面/JS/CSS/AdminLTE 资源，移除未使用的 dist 资源与远端 CDN 项（避免 `addAll` 失败） | 单测解析 `ASSETS_TO_CACHE` 校验文件均存在 |
+| 编辑设备空壳 | `devices.html` 的 `editDevice` 改为拉取设备详情 → `prompt` 新名称 → `PUT /api/user/device` 更新昵称并刷新列表 | 单测校验不再包含「待实现」且调用更新接口 |
+| ApiGatewayController 2213 行/8 职责 | 按原方法边界提取到 `src/Controller/ApiGateway/{Cache,RequestGuard,Routing,JwtAuth,Resilience,Session,Observability,PluginConfig}Trait.php`，主类由 2244 行降至 427 行，逻辑与可见性不变（68 方法） | `php -l` 9 文件全过；反射加载校验 68 方法、8 trait、private/public 保持；JWT/角色/路径权限单测 |
+| 无自动化测试 | 新增 `webserver_php/tests/run_unit_tests.php`：路由表→控制器方法校验、网关与 JWT 单测、前端静态引用完整性与本轮安全/移动端回归断言，无需服务器/数据库 | 实跑 32/32 通过 |
+| temp 排查脚本 | `_chk_*.py`、`_fix_frontend.py`、`_split_gateway.php` 等移入 `temp/_trash/` | `temp/` 仅剩既有平台测试脚本 |
+
+仍未关闭（需要外部条件或用户确认）：无实物硬件的性能/续航实测、ESP8266 不内置根证书包（已文档化，配 `api.tls_ca_cert` 即校验）、硬件扩展项（需求文档已删，未写代码）、`.git` 历史约 238MB 清理（不可逆，待用户确认）。
+
+
+
 ## 本轮已修复（2026-12-14）
 
 评审中发现的下列问题**已经改完并验证**，其余仍为待办：
